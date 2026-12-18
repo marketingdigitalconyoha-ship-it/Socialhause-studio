@@ -4,9 +4,11 @@ import { NextResponse, type NextRequest } from "next/server";
 // Renueva la sesión de Supabase en cada visita.
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
+  // Sin claves de Supabase todavía: deja ver las páginas públicas en vez de dar error.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return response;
   const sb = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)!,
     {
       cookies: {
         getAll: () => request.cookies.getAll(),
