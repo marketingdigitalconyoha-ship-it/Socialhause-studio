@@ -36,3 +36,16 @@ export async function signOut() {
   await sb.auth.signOut();
   redirect("/login");
 }
+
+// Envía el enlace de entrada desde el servidor con un flujo que funciona en cualquier dispositivo.
+export async function sendLoginLink(email: string): Promise<string | null> {
+  const { createClient } = await import("@supabase/supabase-js");
+  const sb = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)!,
+    { auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false } }
+  );
+  const site = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/hash` } });
+  return error ? error.message : null;
+}
