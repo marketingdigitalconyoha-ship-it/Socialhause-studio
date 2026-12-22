@@ -4,6 +4,7 @@ export interface OutputStore {
   getOutput(id: string): Promise<{ id: string; user_id: string; status: string; plan: any; words: Word[] | null; file_path: string | null } | null>;
   update(id: string, patch: Record<string, unknown>): Promise<void>;
   requestRender(id: string): Promise<void>;
+  setStatus(id: string, status: "aprobado" | "descartado"): Promise<void>;
   signedUrl(path: string, download?: string): Promise<string>;
 }
 
@@ -36,7 +37,7 @@ export async function handleOutput(store: OutputStore, id: string, method: strin
     if (body?.action === "approve" || body?.action === "discard") {
       if (out.status === "generando") return err(409, "Espera a que termine de generarse.");
       const status = body.action === "approve" ? "aprobado" : "descartado";
-      await store.update(id, { status });
+      await store.setStatus(id, status);
       return { status: 200, body: { status } };
     }
     return err(400, "Acción no válida");

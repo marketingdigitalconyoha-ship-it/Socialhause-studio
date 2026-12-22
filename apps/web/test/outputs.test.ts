@@ -12,6 +12,7 @@ function fakeSb(owner: string, me: string, row: Partial<Row> = {}) {
     getOutput: async (id: string) => (id === out.id && out.user_id === me ? { ...out } : null),
     update: async (id: string, patch: any) => { calls.push(["update", id, patch]); Object.assign(out, patch); },
     requestRender: async (id: string) => { calls.push(["request_render", id]); },
+    setStatus: async (id: string, status: string) => { calls.push(["set_output_status", id, status]); out.status = status; },
     signedUrl: async (path: string) => { calls.push(["sign", path]); return `https://signed/${path}`; },
   };
 }
@@ -27,6 +28,8 @@ describe("handleOutput", () => {
     const sb = fakeSb("A", "A");
     expect((await handleOutput(sb, "o1", "PATCH", { action: "approve" })).status).toBe(200);
     expect(sb.out.status).toBe("aprobado");
+    expect(sb.calls.at(-1)).toEqual(["set_output_status", "o1", "aprobado"]);
+    expect(sb.calls.some((c) => c[0] === "update")).toBe(false);
     await handleOutput(sb, "o1", "PATCH", { action: "discard" });
     expect(sb.out.status).toBe("descartado");
   });

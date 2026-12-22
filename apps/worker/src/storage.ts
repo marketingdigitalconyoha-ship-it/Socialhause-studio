@@ -24,7 +24,7 @@ export function supabaseDb(sb: SupabaseClient): Db {
       const r = await sb.from("brand_kits").select("*").eq("user_id", uid).maybeSingle();
       return (r.data as any) ?? { primary_color: "#e6007e", text_color: "#ffffff", font: "Montserrat", logo_path: null, handle: "", tone: "", audience: "" };
     },
-    getMusic: async (id) => (await sb.from("music_tracks").select("path").eq("id", id).maybeSingle()).data,
+    getMusic: async (id, uid) => (await sb.from("music_tracks").select("path").eq("id", id).eq("user_id", uid).maybeSingle()).data,
     saveTranscript: async (id, words) => void must(await sb.from("source_videos").update({ transcript: words }).eq("id", id)),
     createOutput: async (row) => must<{ id: string }>(await sb.from("outputs").upsert(row, { onConflict: "project_id,approach" }).select("id").single()).id,
     getOutput: async (id) => must(await sb.from("outputs").select("*").eq("id", id).single()) as OutputRow,

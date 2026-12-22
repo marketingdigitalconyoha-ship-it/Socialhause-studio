@@ -155,9 +155,43 @@ end $$;
 create trigger source_owner before insert or update on public.source_videos for each row execute function public.check_project_owner();
 create trigger output_owner before insert or update on public.outputs for each row execute function public.check_project_owner();
 
-grant select on public.profiles, public.usage, public.jobs to authenticated;
-grant select, insert, update, delete on public.brand_kits, public.projects, public.source_videos, public.outputs, public.music_tracks to authenticated;
+-- paths and linked rows must stay inside the owner's own space (the worker downloads them with full rights)
+create function public.check_paths() returns trigger language plpgsql as $$
+begin
+  if tg_table_name = 'source_videos' then
+    if new.path not like new.user_id::text || '/' || new.project_id::text || '/%' then raise exception 'Ruta de archivo no válida'; end if;
+  elsif tg_table_name = 'brand_kits' then
+    if new.logo_path is not null and new.logo_path not like new.user_id::text || '/%' then raise exception 'Ruta de logo no válida'; end if;
+  elsif tg_table_name = 'music_tracks' then
+    if new.path not like new.user_id::text || '/%' then raise exception 'Ruta de música no válida'; end if;
+  elsif tg_table_name = 'projects' then
+    if new.music_track_id is not null
+      and not exists (select 1 from public.music_tracks m where m.id = new.music_track_id and m.user_id = new.user_id) then
+      raise exception 'Pista no encontrada';
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger source_paths before insert or update on public.source_videos for each row execute function public.check_paths();
+create trigger brand_paths before insert or update on public.brand_kits for each row execute function public.check_paths();
+create trigger music_paths before insert or update on public.music_tracks for each row execute function public.check_paths();
+create trigger project_music before insert or update on public.projects for each row execute function public.check_paths();
+
+-- users only write the columns they own; status, files and versions are written by the worker or by RPCs
+grant select on public.profiles, public.usage, public.jobs, public.outputs to authenticated;
+grant select, delete on public.brand_kits, public.projects, public.source_videos, public.music_tracks to authenticated;
+grant insert (primary_color, text_color, font, logo_path, handle, tone, audience) on public.brand_kits to authenticated;
+grant update (primary_color, text_color, font, logo_path, handle, tone, audience, updated_at) on public.brand_kits to authenticated;
+grant insert (id, name, music_track_id) on public.projects to authenticated;
+grant update (name, music_track_id, updated_at) on public.projects to authenticated;
+grant insert (project_id, idx, path, filename, duration, size_bytes) on public.source_videos to authenticated;
+grant update (uploaded) on public.source_videos to authenticated;
+grant update (plan, words, updated_at) on public.outputs to authenticated;
+grant insert (id, name, path, rights_confirmed) on public.music_tracks to authenticated;
 grant all on all tables in schema public to service_role;
+
+-- at most one queued or running job per user
+create unique index one_active_job_per_user on public.jobs (user_id) where status in ('queued', 'running');
 
 -- ───────────── functions ─────────────
 create function public.start_project(p uuid) returns uuid
@@ -168,10 +202,11 @@ declare
   pending int;
   job uuid;
 begin
+  perform 1 from projects where user_id = uid for update;
   if not exists (select 1 from projects where id = p and user_id = uid) then
     raise exception 'Proyecto no encontrado';
   end if;
-  if exists (select 1 from projects where user_id = uid and status = 'procesando' and id <> p) then
+  if exists (select 1 from projects where user_id = uid and status = 'procesando') then
     raise exception 'Ya tienes un proyecto en proceso. Espera a que termine.';
   end if;
   select count(*), count(*) filter (where not uploaded) into n, pending from source_videos where project_id = p;
@@ -179,7 +214,11 @@ begin
   if pending > 0 then raise exception 'Todavía hay videos subiéndose.'; end if;
   update projects set status = 'procesando', error = null, updated_at = now() where id = p;
   delete from outputs where project_id = p;
-  insert into jobs (user_id, project_id, kind, step) values (uid, p, 'process_project', 'En cola') returning id into job;
+  begin
+    insert into jobs (user_id, project_id, kind, step) values (uid, p, 'process_project', 'En cola') returning id into job;
+  exception when unique_violation then
+    raise exception 'Ya tienes un video en proceso. Espera a que termine.';
+  end;
   return job;
 end $$;
 
@@ -193,9 +232,22 @@ begin
   select * into out_row from outputs where id = o and user_id = uid;
   if out_row.id is null then raise exception 'Video no encontrado'; end if;
   if out_row.status = 'generando' then raise exception 'Este video ya se está generando.'; end if;
+  begin
+    insert into jobs (user_id, project_id, output_id, kind, step) values (uid, out_row.project_id, o, 'render_output', 'En cola') returning id into job;
+  exception when unique_violation then
+    raise exception 'Ya tienes un video en proceso. Espera a que termine.';
+  end;
   update outputs set status = 'generando', error = null, updated_at = now() where id = o;
-  insert into jobs (user_id, project_id, output_id, kind, step) values (uid, out_row.project_id, o, 'render_output', 'En cola') returning id into job;
   return job;
+end $$;
+
+create function public.set_output_status(o uuid, s text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if s not in ('listo', 'aprobado', 'descartado') then raise exception 'Estado no válido'; end if;
+  update outputs set status = s, updated_at = now()
+  where id = o and user_id = auth.uid() and status in ('listo', 'aprobado', 'descartado');
+  if not found then raise exception 'Video no encontrado o todavía en proceso'; end if;
 end $$;
 
 create function public.claim_job() returns public.jobs
@@ -236,8 +288,8 @@ $$;
 
 revoke all on function public.claim_job(), public.add_usage(uuid, numeric, bigint) from public, anon, authenticated;
 grant execute on function public.claim_job(), public.add_usage(uuid, numeric, bigint) to service_role;
-revoke all on function public.start_project(uuid), public.request_render(uuid), public.admin_usage() from public, anon;
-grant execute on function public.start_project(uuid), public.request_render(uuid), public.admin_usage(), public.is_admin() to authenticated;
+revoke all on function public.start_project(uuid), public.request_render(uuid), public.set_output_status(uuid, text), public.admin_usage() from public, anon;
+grant execute on function public.start_project(uuid), public.request_render(uuid), public.set_output_status(uuid, text), public.admin_usage(), public.is_admin() to authenticated;
 
 -- ───────────── storage ─────────────
 insert into storage.buckets (id, name, public) values

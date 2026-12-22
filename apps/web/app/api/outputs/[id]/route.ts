@@ -22,6 +22,10 @@ async function store(): Promise<{ store: OutputStore; authed: boolean }> {
       const { error } = await sb.rpc("request_render", { o: id });
       if (error) throw new Error(error.message);
     },
+    setStatus: async (id, status) => {
+      const { error } = await sb.rpc("set_output_status", { o: id, s: status });
+      if (error) throw new Error(error.message);
+    },
     signedUrl: async (path, download) => {
       const { data, error } = await sb.storage.from("outputs").createSignedUrl(path, 3600, download ? { download } : undefined);
       if (error || !data) throw new Error("No pudimos preparar el video.");

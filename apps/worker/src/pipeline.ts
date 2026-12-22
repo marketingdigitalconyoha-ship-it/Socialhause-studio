@@ -3,6 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import {
   APPROACHES,
+  approachById,
+  sanitizePlan,
   XFADE,
   buildAss,
   hasSpeech,
@@ -58,7 +60,7 @@ export interface Db {
   getProject(id: string): Promise<{ id: string; user_id: string; music_track_id: string | null }>;
   getSources(projectId: string): Promise<SourceRow[]>;
   getBrand(userId: string): Promise<Brand>;
-  getMusic(trackId: string): Promise<{ path: string } | null>;
+  getMusic(trackId: string, userId: string): Promise<{ path: string } | null>;
   saveTranscript(sourceId: string, words: Word[]): Promise<void>;
   createOutput(row: { project_id: string; user_id: string; approach: ApproachId; status: string }): Promise<string>;
   getOutput(id: string): Promise<OutputRow>;
@@ -78,9 +80,13 @@ export interface Deps {
   planEdits(input: PlanInput): Promise<EditPlan>;
   workDir: string;
   fontsDir?: string;
+  /** Allowed output duration per approach; defaults to the approach's range. */
+  durationRange?: (approach: ApproachId) => [number, number];
 }
 
 export const NO_SPEECH = "No encontramos voz en este video";
+export const FOREIGN_FILE = "Encontramos un archivo que no pertenece a tu cuenta.";
+const MIN_VOICED_SEC = 3;
 const MIN_PIECE = 0.4;
 
 /** Words of each segment, placed on the output timeline (accounts for crossfades). */
@@ -109,6 +115,12 @@ export function applyKeepRanges(plan: EditPlan, keep: Range[][]): EditPlan {
   return { ...plan, segments: segments.length ? segments : plan.segments };
 }
 
+/** Seconds of the source that are not silence (guards against words invented on silent audio). */
+export function voicedSeconds(duration: number, silences: Range[]): number {
+  const silent = silences.reduce((t, r) => t + Math.max(0, Math.min(r.e, duration) - Math.max(0, r.s)), 0);
+  return Math.max(0, duration - silent);
+}
+
 async function detectSilences(path: string): Promise<Range[]> {
   const { stderr } = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", path, "-af", "silencedetect=noise=-35dB:d=0.35", "-f", "null", "-"]);
   return parseSilences(stderr);
@@ -134,26 +146,38 @@ async function prepare(job: JobRow, deps: Deps, progress: (p: number, step: stri
   const dir = mkdtempSync(join(deps.workDir, `job-${job.id}-`));
   const p: Prepared = { dir, files: [], words: [], keep: [], durations: [], speech: [], brand };
 
+  const own = (path: string | null | undefined) => !!path && path.startsWith(`${project.user_id}/`) && !path.includes("..");
+  if (sources.some((s) => !own(s.path)) || (brand.logo_path && !own(brand.logo_path))) throw new UserError(FOREIGN_FILE);
+
   await progress(3, "Descargando tus videos");
+  const hasAudio: boolean[] = [];
   for (const s of sources) {
     const f = join(dir, `src-${s.idx}${extname(s.path) || ".mp4"}`);
     await storage.download("sources", s.path, f);
     p.files[s.idx] = f;
-    p.durations[s.idx] = (await probe(f)).duration;
+    const info = await probe(f);
+    p.durations[s.idx] = info.duration;
+    hasAudio[s.idx] = info.hasAudio;
   }
   if (brand.logo_path) {
     p.logo = join(dir, `logo${extname(brand.logo_path) || ".png"}`);
     await storage.download("brand", brand.logo_path, p.logo);
   }
   if (project.music_track_id) {
-    const m = await db.getMusic(project.music_track_id);
-    if (m) {
+    const m = await db.getMusic(project.music_track_id, project.user_id);
+    if (m && own(m.path)) {
       p.music = join(dir, `music${extname(m.path) || ".mp3"}`);
       await storage.download("music", m.path, p.music);
     }
   }
   for (let i = 0; i < sources.length; i++) {
     const s = sources[i];
+    if (!hasAudio[s.idx]) {
+      p.words[s.idx] = [];
+      p.speech[s.idx] = false;
+      p.keep[s.idx] = [];
+      continue;
+    }
     let words = s.transcript;
     if (!words) {
       if (!transcribeMissing) throw new UserError("Falta la transcripción de un video. Vuelve a procesar el proyecto.");
@@ -162,8 +186,10 @@ async function prepare(job: JobRow, deps: Deps, progress: (p: number, step: stri
       await db.saveTranscript(s.id, words);
     }
     p.words[s.idx] = words;
-    p.speech[s.idx] = hasSpeech(words);
-    p.keep[s.idx] = p.speech[s.idx] ? keepRanges(words, await detectSilences(p.files[s.idx])) : [];
+    const silences = await detectSilences(p.files[s.idx]);
+    const voiced = voicedSeconds(p.durations[s.idx], silences);
+    p.speech[s.idx] = hasSpeech(words) && voiced >= MIN_VOICED_SEC;
+    p.keep[s.idx] = p.speech[s.idx] ? keepRanges(words, silences) : [];
   }
   return p;
 }
@@ -222,8 +248,7 @@ export async function processProject(job: JobRow, deps: Deps): Promise<void> {
     for (const [k, a] of APPROACHES.entries()) {
       try {
         await progress(35 + Math.round((60 * k) / APPROACHES.length), `Creando video ${k + 1} de 6: ${a.label}`);
-        const raw = await deps.planEdits({ approach: a.id, transcripts, brand: await brandForPlanner(p.brand) });
-        const plan = applyKeepRanges(raw, p.keep);
+        const plan = await planClean({ approach: a.id, transcripts, brand: await brandForPlanner(p.brand) }, p, deps);
         const out = await db.getOutput(ids[a.id]);
         bytes += await renderPlan(job, out, plan, null, p, deps);
         ok++;
@@ -247,6 +272,27 @@ export async function processProject(job: JobRow, deps: Deps): Promise<void> {
   }
 }
 
+/** Plans one approach, cleans it and makes sure the result still fits the approach's duration. */
+async function planClean(input: PlanInput, p: Prepared, deps: Deps): Promise<EditPlan> {
+  const a = approachById(input.approach)!;
+  const [min, max] = deps.durationRange?.(input.approach) ?? [a.minSec, a.maxSec];
+  let plan = applyKeepRanges(await deps.planEdits(input), p.keep);
+  let d = outputDuration(plan);
+  if (d < min * 0.9) {
+    const feedback = `Después de quitar silencios y errores el video quedó en ${d.toFixed(1)} segundos y debe durar entre ${min} y ${max} segundos. Agrega más fragmentos o alarga los que elegiste.`;
+    plan = applyKeepRanges(await deps.planEdits({ ...input, feedback }), p.keep);
+    d = outputDuration(plan);
+    if (d < min * 0.75) throw new UserError("No hay suficiente material para este video. Sube videos más largos o crea una versión nueva.");
+  }
+  const limit = max * 1.1;
+  while (outputDuration(plan) > limit && plan.segments.length > 1) plan = { ...plan, segments: plan.segments.slice(0, -1) };
+  if (outputDuration(plan) > limit) {
+    const s0 = plan.segments[0];
+    plan = { ...plan, segments: [{ ...s0, end: s0.start + limit }] };
+  }
+  return plan;
+}
+
 const brandForPlanner = async (b: Brand) => ({ tone: b.tone, audience: b.audience, handle: b.handle });
 
 /** Re-renders one output: with the user's edited plan when present, otherwise with a fresh AI plan. */
@@ -264,13 +310,20 @@ export async function renderOne(job: JobRow, deps: Deps): Promise<void> {
       await progress(30, "Armando una nueva versión");
       const usable = p.files.map((_, i) => i).filter((i) => p!.speech[i]);
       if (!usable.length) throw new UserError(NO_SPEECH);
-      const raw = await deps.planEdits({
-        approach: out.approach,
-        transcripts: usable.map((i) => ({ index: i, duration: p!.durations[i], words: p!.words[i] })),
-        brand: await brandForPlanner(p.brand),
-      });
-      plan = applyKeepRanges(raw, p.keep);
+      plan = await planClean(
+        {
+          approach: out.approach,
+          transcripts: usable.map((i) => ({ index: i, duration: p!.durations[i], words: p!.words[i] })),
+          brand: await brandForPlanner(p.brand),
+        },
+        p,
+        deps,
+      );
       words = null;
+    } else {
+      const checked = sanitizePlan({ ...plan, approach: out.approach }, p.durations.map((duration, index) => ({ index, duration })));
+      if (!checked.ok) throw new UserError("Los cambios de este video no son válidos. Crea una versión nueva con IA.");
+      plan = checked.plan;
     }
     await progress(60, "Editando el video");
     await renderPlan(job, { ...out, version: out.version + 1 }, plan, words, p, deps);

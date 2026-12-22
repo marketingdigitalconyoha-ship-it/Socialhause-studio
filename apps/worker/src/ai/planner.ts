@@ -5,6 +5,8 @@ export interface PlanInput {
   approach: ApproachId;
   transcripts: { index: number; duration: number; words: Word[] }[];
   brand: { tone: string; audience: string; handle: string };
+  /** Extra instruction when a previous plan came out too short after cleanup. */
+  feedback?: string;
 }
 export interface PlannerOpts {
   apiKey?: string;
@@ -62,7 +64,8 @@ export async function planEdits(input: PlanInput, o: PlannerOpts = {}): Promise<
   const fetchFn = o.fetchFn ?? fetch;
   const model = o.model ?? process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
   const sources = input.transcripts.map((t) => ({ index: t.index, duration: t.duration }));
-  const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: userPrompt(input) }];
+  const first = userPrompt(input) + (input.feedback ? `\n\nIMPORTANTE: ${input.feedback}` : "");
+  const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: first }];
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetchFn("https://api.anthropic.com/v1/messages", {

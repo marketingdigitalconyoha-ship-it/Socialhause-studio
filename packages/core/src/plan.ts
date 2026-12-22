@@ -23,6 +23,8 @@ export type PlanResult = { ok: true; plan: EditPlan } | { ok: false; reason: str
 
 const MIN_SEGMENT = 0.4;
 const TOLERANCE = 0.1;
+export const MAX_SEGMENTS = 40;
+export const MAX_TOTAL_SEC = 90;
 
 export const planDuration = (plan: Pick<EditPlan, "segments">): number =>
   plan.segments.reduce((t, s) => t + (s.end - s.start), 0);
@@ -33,6 +35,7 @@ export function validatePlan(input: unknown, sources: { index: number; duration:
     return { ok: false, reason: "Formato inválido: " + parsed.error.issues.map((i) => i.path.join(".") + " " + i.message).join("; ") };
   }
   const plan = parsed.data;
+  if (plan.segments.length > MAX_SEGMENTS) return { ok: false, reason: `El plan tiene demasiados fragmentos (máximo ${MAX_SEGMENTS}).` };
   const durations = new Map(sources.map((s) => [s.index, s.duration]));
   const segments: Segment[] = [];
   for (const seg of plan.segments) {
@@ -52,5 +55,25 @@ export function validatePlan(input: unknown, sources: { index: number; duration:
       reason: `La duración total es ${total.toFixed(1)} s y debe estar entre ${a.minSec} y ${a.maxSec} s.`,
     };
   }
+  return { ok: true, plan: { ...plan, segments } };
+}
+
+/** Clamps a plan to its sources and bounds it, without the per-approach duration range (used for user-edited plans). */
+export function sanitizePlan(input: unknown, sources: { index: number; duration: number }[]): PlanResult {
+  const parsed = EditPlanSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "Formato inválido" };
+  const plan = parsed.data;
+  if (plan.segments.length > MAX_SEGMENTS) return { ok: false, reason: "Demasiados fragmentos" };
+  const durations = new Map(sources.map((s) => [s.index, s.duration]));
+  const segments: Segment[] = [];
+  for (const seg of plan.segments) {
+    const dur = durations.get(seg.source);
+    if (dur === undefined) return { ok: false, reason: `source ${seg.source} no existe` };
+    const start = Math.min(Math.max(0, seg.start), dur);
+    const end = Math.min(Math.max(0, seg.end), dur);
+    if (end - start >= MIN_SEGMENT) segments.push({ ...seg, start, end });
+  }
+  if (!segments.length) return { ok: false, reason: "Sin fragmentos válidos" };
+  if (planDuration({ segments }) > MAX_TOTAL_SEC) return { ok: false, reason: "Demasiado largo" };
   return { ok: true, plan: { ...plan, segments } };
 }

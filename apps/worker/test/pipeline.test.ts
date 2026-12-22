@@ -12,17 +12,18 @@ const bucketRoot = join(dir, "buckets");
 const ff = (args: string[]) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args]);
 const UID = "u1";
 
-function makeVideo(name: string, withVoice: boolean) {
+function makeVideo(name: string, withVoice: boolean, noAudio = false) {
   const p = join(bucketRoot, "sources", UID, "p1", name);
   mkdirSync(dirname(p), { recursive: true });
   const audio = withVoice ? "sine=f=300:d=8" : "anullsrc=r=48000:cl=stereo";
-  ff(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8", "-f", "lavfi", "-i", audio, "-t", "8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", p]);
+  if (noAudio) ff(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", p]);
+  else ff(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8", "-f", "lavfi", "-i", audio, "-t", "8", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", p]);
   return `${UID}/p1/${name}`;
 }
 
 const voiceWords: Word[] = Array.from({ length: 14 }, (_, i) => ({ w: `palabra${i}`, s: 0.5 + i * 0.5, e: 0.9 + i * 0.5 }));
 
-function fakes(opts: { silent?: boolean; failApproach?: number } = {}) {
+function fakes(opts: { silent?: boolean; failApproach?: number; noAudio?: boolean; hallucinate?: boolean; foreignPath?: boolean; planner?: Deps["planEdits"]; range?: [number, number] } = {}) {
   const state: any = {
     project: { id: "p1", user_id: UID, status: "procesando", music_track_id: null },
     sources: [] as any[],
@@ -30,7 +31,14 @@ function fakes(opts: { silent?: boolean; failApproach?: number } = {}) {
     job: {} as any,
     usage: [] as any[],
   };
-  state.sources.push({ id: "s0", idx: 0, path: opts.silent ? makeVideo("silent.mp4", false) : makeVideo("a.mp4", true), duration: 8, transcript: null });
+  const path = opts.noAudio ? makeVideo("mute.mp4", false, true) : opts.silent || opts.hallucinate ? makeVideo("silent.mp4", false) : makeVideo("a.mp4", true);
+  state.sources.push({ id: "s0", idx: 0, path: opts.foreignPath ? path.replace(`${UID}/`, "otra-usuaria/") : path, duration: 8, transcript: null });
+  if (opts.foreignPath) {
+    mkdirSync(join(bucketRoot, "sources", "otra-usuaria", "p1"), { recursive: true });
+    copyFileSync(join(bucketRoot, "sources", path), join(bucketRoot, "sources", state.sources[0].path));
+  }
+  state.downloads = [] as string[];
+  state.transcribeCalls = 0;
   let n = 0;
   const deps: Deps = {
     workDir: dir,
@@ -48,15 +56,16 @@ function fakes(opts: { silent?: boolean; failApproach?: number } = {}) {
       addUsage: async (uid, min, bytes) => { state.usage.push({ uid, min, bytes }); },
     },
     storage: {
-      download: async (bucket, path, dest) => { copyFileSync(join(bucketRoot, bucket, path), dest); },
+      download: async (bucket, path, dest) => { state.downloads.push(path); copyFileSync(join(bucketRoot, bucket, path), dest); },
       upload: async (bucket, path, file) => { const d = join(bucketRoot, bucket, path); mkdirSync(dirname(d), { recursive: true }); copyFileSync(file, d); return statSync(file).size; },
     },
-    transcribe: async () => (opts.silent ? [] : voiceWords),
-    planEdits: async ({ approach }) => {
+    transcribe: async () => { state.transcribeCalls++; return opts.silent ? [] : voiceWords; },
+    durationRange: () => opts.range ?? [1, 60],
+    planEdits: opts.planner ?? (async ({ approach }) => {
       n++;
       if (approach === opts.failApproach) throw new UserError("No pudimos armar este video. Intenta regenerarlo.");
       return { approach, segments: [{ source: 0, start: 1, end: 3 }, { source: 0, start: 4, end: 6, zoom: true }], hook: "Gancho", cta: "Sígueme", emphasis: [] } as EditPlan;
-    },
+    }),
   };
   return { deps, state, planCalls: () => n };
 }
@@ -116,4 +125,57 @@ describe("processProject", () => {
     expect(state.outputs.get("o1").file_path).toContain("1-v2.mp4");
     expect(state.outputs.get("o1").plan.hook).toBe("Nuevo gancho");
   }, 120000);
+});
+
+describe("review fixes", () => {
+  it("refuses a source path outside the user's folder and downloads nothing from it", async () => {
+    const { deps, state } = fakes({ foreignPath: true });
+    await processProject({ id: "jf", project_id: "p1", user_id: UID }, deps);
+    expect(state.downloads.some((p: string) => p.startsWith("otra-usuaria/"))).toBe(false);
+    expect(state.project.status).toBe("error");
+  }, 60000);
+
+  it("a source without an audio track counts as no speech", async () => {
+    const { deps, state } = fakes({ noAudio: true });
+    await processProject({ id: "jn", project_id: "p1", user_id: UID }, deps);
+    expect(state.project).toMatchObject({ status: "error", error: "No encontramos voz en este video" });
+    expect(state.transcribeCalls).toBe(0);
+  }, 60000);
+
+  it("words invented on silent audio do not count as speech", async () => {
+    const { deps, state } = fakes({ hallucinate: true });
+    await processProject({ id: "jh", project_id: "p1", user_id: UID }, deps);
+    expect(state.project).toMatchObject({ status: "error", error: "No encontramos voz en este video" });
+  }, 60000);
+
+  it("re-plans once with feedback when cleanup leaves the video too short", async () => {
+    const calls: { approach: number; feedback?: string }[] = [];
+    const planner: Deps["planEdits"] = async (input) => {
+      calls.push({ approach: input.approach, feedback: input.feedback });
+      const segs = input.feedback ? [{ source: 0, start: 1, end: 3 }, { source: 0, start: 4, end: 6.5 }] : [{ source: 0, start: 1, end: 3 }];
+      return { approach: input.approach, segments: segs, hook: "G", cta: "C", emphasis: [] } as EditPlan;
+    };
+    const { deps, state } = fakes({ planner, range: [4, 6] });
+    await processProject({ id: "jd", project_id: "p1", user_id: UID }, deps);
+    expect(calls.filter((c) => c.approach === 1)).toHaveLength(2);
+    expect(calls.find((c) => c.approach === 1 && c.feedback)?.feedback).toMatch(/segundos/);
+    expect(state.outputs.get("o1").status).toBe("listo");
+  }, 180000);
+
+  it("validates a user-edited plan before rendering", async () => {
+    const { deps, state } = fakes();
+    await processProject({ id: "jv", project_id: "p1", user_id: UID }, deps);
+    const o = state.outputs.get("o2");
+    o.plan = { ...o.plan, segments: [{ source: 0, start: 1, end: 1e9 }] };
+    o.status = "generando";
+    await renderOne({ id: "jv2", project_id: "p1", user_id: UID, output_id: "o2" }, deps);
+    expect(state.outputs.get("o2").status).toBe("listo");
+    expect(state.outputs.get("o2").plan.segments[0].end).toBeLessThanOrEqual(8.1);
+
+    const o3 = state.outputs.get("o3");
+    o3.plan = { ...o3.plan, segments: Array.from({ length: 100 }, (_, i) => ({ source: 0, start: 0, end: 1 + (i % 5) })) };
+    o3.status = "generando";
+    await renderOne({ id: "jv3", project_id: "p1", user_id: UID, output_id: "o3" }, deps);
+    expect(state.outputs.get("o3").status).toBe("error");
+  }, 180000);
 });

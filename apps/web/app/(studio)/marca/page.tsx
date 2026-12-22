@@ -45,7 +45,7 @@ export default function Marca() {
         return setMsg({ kind: "err", text: "No pudimos subir el logo." });
       }
     }
-    const { error } = await sb.from("brand_kits").upsert({ ...b, logo_path: path, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    const { error } = await sb.from("brand_kits").upsert({ ...b, logo_path: path }, { onConflict: "user_id" });
     setBusy(false);
     if (error) return setMsg({ kind: "err", text: "No pudimos guardar tu marca." });
     setLogoPath(path);

@@ -82,7 +82,7 @@ export default function Nuevo() {
         if (!it.sourceId) {
           const { data, error } = await sb
             .from("source_videos")
-            .upsert({ project_id: pid, idx: k, path, filename: it.file.name, duration: Math.round(it.duration * 100) / 100, size_bytes: it.file.size, uploaded: false }, { onConflict: "project_id,idx" })
+            .insert({ project_id: pid, idx: k, path, filename: it.file.name, duration: Math.round(it.duration * 100) / 100, size_bytes: it.file.size })
             .select("id")
             .single();
           if (error) throw new Error(`No pudimos registrar "${it.file.name}".`);
