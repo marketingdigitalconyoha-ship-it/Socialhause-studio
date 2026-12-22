@@ -26,7 +26,7 @@ export function supabaseDb(sb: SupabaseClient): Db {
     },
     getMusic: async (id) => (await sb.from("music_tracks").select("path").eq("id", id).maybeSingle()).data,
     saveTranscript: async (id, words) => void must(await sb.from("source_videos").update({ transcript: words }).eq("id", id)),
-    createOutput: async (row) => must(await sb.from("outputs").upsert(row, { onConflict: "project_id,approach" }).select("id").single()).id,
+    createOutput: async (row) => must<{ id: string }>(await sb.from("outputs").upsert(row, { onConflict: "project_id,approach" }).select("id").single()).id,
     getOutput: async (id) => must(await sb.from("outputs").select("*").eq("id", id).single()) as OutputRow,
     updateOutput: async (id, patch) => void must(await sb.from("outputs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id)),
     updateJob: async (id, patch) => void must(await sb.from("jobs").update(patch).eq("id", id)),
