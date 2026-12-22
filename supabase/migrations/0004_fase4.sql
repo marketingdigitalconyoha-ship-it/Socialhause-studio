@@ -51,7 +51,9 @@ begin
   values (uid, p_platform, p_external_id, coalesce(p_name, ''), coalesce(p_handle, ''), p_avatar, coalesce(p_settings, '{}'), 'conectada', coalesce(p_scopes, ''), p_expires, null, now(), now())
   on conflict (user_id, platform) do update set
     external_id = excluded.external_id, name = excluded.name, handle = excluded.handle, avatar_url = excluded.avatar_url,
-    settings = social_accounts.settings || excluded.settings, status = 'conectada', scopes = excluded.scopes,
+    settings = social_accounts.settings || excluded.settings
+      || case when social_accounts.settings ? 'board_id' then jsonb_build_object('board_id', social_accounts.settings->'board_id') else '{}'::jsonb end,
+    status = 'conectada', scopes = excluded.scopes,
     expires_at = excluded.expires_at, last_error = null, connected_at = now(), updated_at = now()
   returning id into acc;
   insert into social_tokens (account_id, access_token, refresh_token, updated_at) values (acc, p_access, p_refresh, now())
@@ -85,6 +87,7 @@ alter table public.posts
   add column publish_consent_at timestamptz,
   add column platform_options jsonb not null default '{}' check (pg_column_size(platform_options) < 10000),
   add column media jsonb not null default '[]' check (jsonb_typeof(media) = 'array' and jsonb_array_length(media) <= 10),
+  add column consent_snapshot jsonb,
   add constraint consent_only_when_scheduled check (publish_consent_at is null or status in ('programada', 'publicada'));
 
 create function public.posts_consent() returns trigger language plpgsql as $$
@@ -102,6 +105,15 @@ begin
         is distinct from (old.title, old.platforms, old.format, old.caption, old.hashtags, old.media, old.platform_options) then
     -- what was authorized changed: ask again
     new.publish_consent_at := null;
+  end if;
+  -- remember exactly which video / carousel images were authorized; the worker refuses anything newer
+  if new.publish_consent_at is null then
+    new.consent_snapshot := null;
+  elsif tg_op = 'INSERT' or new.publish_consent_at is distinct from old.publish_consent_at then
+    new.consent_snapshot := jsonb_build_object(
+      'output_file', (select o.file_path from public.outputs o where o.id = new.output_id and o.user_id = new.user_id),
+      'carousel_exported_at', (select c.exported_at from public.carousels c where c.id = new.carousel_id and c.user_id = new.user_id)
+    );
   end if;
   return new;
 end $$;
@@ -173,8 +185,9 @@ end $$;
 create function public.retry_publication(p uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  update publications set status = 'pendiente', attempts = 0, error = null, next_attempt_at = now(), started_at = null
-  where id = p and user_id = auth.uid() and status = 'error';
+  update publications pu set status = 'pendiente', attempts = 0, error = null, started_at = null,
+    next_attempt_at = greatest(now(), coalesce((select po.scheduled_at from posts po where po.id = pu.post_id), now()))
+  where pu.id = p and pu.user_id = auth.uid() and pu.status = 'error';
   if not found then raise exception 'Publicación no encontrada'; end if;
 end $$;
 
@@ -192,7 +205,9 @@ begin
   select p.user_id, p.id, pl
   from posts p, unnest(p.platforms) pl
   where p.status = 'programada' and p.publish_consent_at is not null and p.scheduled_at <= now()
-  on conflict (post_id, platform) do nothing;
+  on conflict (post_id, platform) do update
+    set status = 'pendiente', attempts = 0, error = null, next_attempt_at = now(), started_at = null
+    where publications.status = 'omitida';
   get diagnostics n = row_count;
   return n;
 end $$;

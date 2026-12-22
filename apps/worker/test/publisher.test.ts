@@ -117,3 +117,44 @@ describe("publishTick", () => {
     expect(state.notes[0]).toMatchObject({ kind: "error" });
   });
 });
+
+describe("publisher review fixes", () => {
+  it("an uncertain failure becomes error without retry", async () => {
+    const adapter = vi.fn(async () => { throw new PublishError("Revisa en la red", "uncertain"); });
+    const { deps, state } = fakes({ adapter });
+    await publishTick(deps);
+    expect(state.pubs[0].status).toBe("error");
+    expect(adapter).toHaveBeenCalledOnce();
+  });
+  it("if saving the success fails, it never publishes again", async () => {
+    const adapter = vi.fn(async () => ({ externalId: "M1", permalink: null, note: null }));
+    const { deps, state } = fakes({ adapter });
+    const orig = deps.updatePublication;
+    deps.updatePublication = async (id, patch) => { if (patch.status === "publicada") throw new Error("db down"); return orig(id, patch); };
+    await publishTick(deps);
+    await publishTick(deps);
+    expect(adapter).toHaveBeenCalledOnce();
+    expect(state.pubs[0].status).toBe("publicando");
+  });
+  it("a post moved to a later date is not published early", async () => {
+    const adapter = vi.fn();
+    const { deps, state } = fakes({ adapter, post: { ...fakes().state.post, scheduled_at: "2027-01-20T12:00:00Z" } });
+    await publishTick(deps);
+    expect(adapter).not.toHaveBeenCalled();
+    expect(state.pubs[0].status).toBe("omitida");
+  });
+  it("a database error while reading the post retries instead of dropping it", async () => {
+    const { deps, state } = fakes();
+    deps.getPost = async () => { throw new Error("db timeout"); };
+    await publishTick(deps);
+    expect(state.pubs[0].status).toBe("pendiente");
+  });
+  it("media that changed after consent is not published", async () => {
+    const adapter = vi.fn();
+    const { deps, state } = fakes({ adapter });
+    deps.resolveMedia = async () => { throw new PublishError("El video cambió después de autorizar.", "permanent"); };
+    await publishTick(deps);
+    expect(adapter).not.toHaveBeenCalled();
+    expect(state.pubs[0].status).toBe("error");
+  });
+});

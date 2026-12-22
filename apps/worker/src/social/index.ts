@@ -1,4 +1,5 @@
 import { openAsBlob } from "node:fs";
+import { extname } from "node:path";
 import { open } from "node:fs/promises";
 import { adaptCaption, type Platform } from "@sh/core";
 
@@ -8,7 +9,7 @@ export interface PublishCtx {
   externalId: string;
   settings: Record<string, any>;
   post: { id: string; title: string; format: string; caption: string; hashtags: string[]; platform_options: Record<string, any> };
-  media: { video?: { url: string; path: string; size: number }; images: { url: string }[] };
+  media: { video?: { url: string; path: string; size: number; duration?: number }; images: { url: string }[] };
   fetchFn: typeof fetch;
   sleep: (ms: number) => Promise<void>;
 }
@@ -18,7 +19,8 @@ export interface PublishResult {
   note: string | null;
 }
 export class PublishError extends Error {
-  constructor(message: string, public kind: "transient" | "permanent" | "auth") {
+  /** uncertain: the network may already have the post; never retried automatically. */
+  constructor(message: string, public kind: "transient" | "permanent" | "auth" | "uncertain") {
     super(message);
     this.name = "PublishError";
   }
@@ -27,12 +29,21 @@ export class PublishError extends Error {
 const IG = `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || "v23.0"}`;
 const FB = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v23.0"}`;
 
-/** Calls an API and turns failures into PublishError, without ever echoing the token. */
-async function api(c: PublishCtx, platform: string, url: string, init?: RequestInit): Promise<any> {
+const uncertain = (platform: string) =>
+  new PublishError(`${platform} pudo haber recibido la publicación, pero no confirmó el resultado. Revisa tu perfil antes de reintentar.`, "uncertain");
+const META_AUTH_SUBCODES = [458, 459, 460, 463, 464, 467];
+const TIKTOK_AUTH = ["access_token_invalid", "scope_not_authorized", "token_expired"];
+
+/**
+ * Calls an API and turns failures into PublishError, without ever echoing the token.
+ * `commit`: this call may create the post, so a timeout or server error is "uncertain", not retryable.
+ */
+async function api(c: PublishCtx, platform: string, url: string, init?: RequestInit, opts: { commit?: boolean } = {}): Promise<any> {
   let res: Response;
   try {
     res = await c.fetchFn(url, init);
   } catch {
+    if (opts.commit) throw uncertain(platform);
     throw new PublishError(`${platform} no respondió. Lo intentaremos de nuevo.`, "transient");
   }
   const text = await res.text();
@@ -43,15 +54,21 @@ async function api(c: PublishCtx, platform: string, url: string, init?: RequestI
     j = {};
   }
   const errCode = j.error?.code;
-  const apiError = !res.ok || (j.error && errCode !== "ok" && errCode !== undefined) || (j.error && typeof j.error === "object" && j.error.message && errCode !== "ok");
-  if (!apiError) return j;
+  const hasError = !res.ok || (j.error && typeof j.error === "object" && errCode !== "ok" && (errCode !== undefined || j.error.message));
+  if (!hasError) return j;
   const raw = String(j.error?.message ?? j.message ?? j.error_description ?? "").replaceAll(c.accessToken, "***").slice(0, 200);
-  if (res.status === 429 || res.status >= 500 || errCode === 4 || errCode === 17 || errCode === 32 || errCode === 613 || /rate_limit|spam_risk_too_many/.test(String(errCode))) {
+  const transient = res.status === 429 || res.status >= 500 || j.error?.is_transient === true || [1, 2, 4, 17, 32, 341, 613].includes(errCode) || /rate_limit|spam_risk_too_many|internal_error/.test(String(errCode));
+  if (transient) {
+    if (opts.commit) throw uncertain(platform);
     throw new PublishError(`${platform} pidió esperar (límite de publicaciones o servicio ocupado). Lo intentaremos de nuevo.`, "transient");
   }
-  if (res.status === 401 || errCode === 190 || /OAuthException|access_token_invalid|invalid_token|scope_not_authorized/i.test(JSON.stringify(j))) {
-    throw new PublishError(`La sesión de ${platform} venció o se retiraron permisos. Vuelve a conectar la cuenta en Redes.`, "auth");
-  }
+  const auth =
+    res.status === 401 ||
+    [190, 102, 10].includes(errCode) ||
+    (typeof errCode === "number" && errCode >= 200 && errCode <= 299) ||
+    META_AUTH_SUBCODES.includes(j.error?.error_subcode) ||
+    TIKTOK_AUTH.includes(String(errCode));
+  if (auth) throw new PublishError(`La sesión de ${platform} venció o se retiraron permisos. Vuelve a conectar la cuenta en Redes.`, "auth");
   if (errCode === "unaudited_client_can_only_post_to_private_accounts") {
     throw new PublishError("TikTok solo permite publicar en cuentas privadas hasta que la app pase su auditoría. Pon tu cuenta en privado o espera la aprobación.", "permanent");
   }
@@ -93,7 +110,7 @@ async function instagram(c: PublishCtx): Promise<PublishResult> {
     container = (await create({ media_type: "REELS", video_url: c.media.video.url, caption: text, share_to_feed: "true" })).id;
   }
   await igWait(c, container);
-  const pub = await api(c, "Instagram", `${IG}/${c.externalId}/media_publish`, form({ creation_id: container, ...base }));
+  const pub = await api(c, "Instagram", `${IG}/${c.externalId}/media_publish`, form({ creation_id: container, ...base }), { commit: true });
   let permalink: string | null = null;
   try {
     permalink = (await api(c, "Instagram", `${IG}/${pub.id}?${new URLSearchParams({ fields: "permalink", ...base })}`)).permalink ?? null;
@@ -109,7 +126,7 @@ async function fbVideo(c: PublishCtx, edge: "video_reels" | "video_stories", des
   const start = await api(c, "Facebook", `${FB}/${c.externalId}/${edge}?${new URLSearchParams({ upload_phase: "start", ...t })}`, { method: "POST" });
   await api(c, "Facebook", start.upload_url, { method: "POST", headers: { Authorization: `OAuth ${c.accessToken}`, file_url: c.media.video!.url } });
   const finish = new URLSearchParams({ upload_phase: "finish", video_id: String(start.video_id), ...t, ...(edge === "video_reels" ? { video_state: "PUBLISHED", description } : {}) });
-  await api(c, "Facebook", `${FB}/${c.externalId}/${edge}?${finish}`, { method: "POST" });
+  await api(c, "Facebook", `${FB}/${c.externalId}/${edge}?${finish}`, { method: "POST" }, { commit: true });
   return String(start.video_id);
 }
 async function facebook(c: PublishCtx): Promise<PublishResult> {
@@ -123,7 +140,7 @@ async function facebook(c: PublishCtx): Promise<PublishResult> {
   if (f === "historia") {
     if (c.media.video) return { externalId: await fbVideo(c, "video_stories", ""), permalink: null, note: null };
     const photo = await api(c, "Facebook", `${FB}/${c.externalId}/photos`, form({ url: c.media.images[0]?.url ?? "", published: "false", ...t }));
-    const st = await api(c, "Facebook", `${FB}/${c.externalId}/photo_stories`, form({ photo_id: String(photo.id), ...t }));
+    const st = await api(c, "Facebook", `${FB}/${c.externalId}/photo_stories`, form({ photo_id: String(photo.id), ...t }), { commit: true });
     return { externalId: String(st.post_id ?? st.id ?? photo.id), permalink: null, note: null };
   }
   if (f === "carrusel") {
@@ -131,10 +148,10 @@ async function facebook(c: PublishCtx): Promise<PublishResult> {
     for (const im of c.media.images.slice(0, 10)) ids.push(String((await api(c, "Facebook", `${FB}/${c.externalId}/photos`, form({ url: im.url, published: "false", ...t }))).id));
     const body = new URLSearchParams({ message: text, ...t });
     ids.forEach((id, i) => body.append(`attached_media[${i}]`, JSON.stringify({ media_fbid: id })));
-    const post = await api(c, "Facebook", `${FB}/${c.externalId}/feed`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
+    const post = await api(c, "Facebook", `${FB}/${c.externalId}/feed`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString() }, { commit: true });
     return { externalId: String(post.id), permalink: `https://www.facebook.com/${post.id}`, note: null };
   }
-  const photo = await api(c, "Facebook", `${FB}/${c.externalId}/photos`, form({ url: c.media.images[0]?.url ?? "", caption: text, published: "true", ...t }));
+  const photo = await api(c, "Facebook", `${FB}/${c.externalId}/photos`, form({ url: c.media.images[0]?.url ?? "", caption: text, published: "true", ...t }), { commit: true });
   const id = String(photo.post_id ?? photo.id);
   return { externalId: id, permalink: `https://www.facebook.com/${id}`, note: null };
 }
@@ -156,7 +173,12 @@ async function tiktok(c: PublishCtx): Promise<PublishResult> {
   if (!opts.privacy_level || !allowed.includes(opts.privacy_level)) {
     throw new PublishError("La privacidad elegida para TikTok ya no está disponible en tu cuenta. Edita la publicación y elígela de nuevo.", "permanent");
   }
+  const maxSec = Number(info.data?.max_video_post_duration_sec) || 0;
+  if (maxSec && v.duration && v.duration > maxSec + 0.5) {
+    throw new PublishError(`El video dura ${Math.round(v.duration)} s y tu cuenta de TikTok permite hasta ${maxSec} s.`, "permanent");
+  }
   const { chunkSize, total } = tiktokChunks(v.size);
+  const contentType = extname(v.path).toLowerCase() === ".mov" ? "video/quicktime" : "video/mp4";
   const init = await api(c, "TikTok", "https://open.tiktokapis.com/v2/post/publish/video/init/", {
     method: "POST",
     headers: auth,
@@ -180,18 +202,25 @@ async function tiktok(c: PublishCtx): Promise<PublishResult> {
       const end = i === total - 1 ? v.size - 1 : start + chunkSize - 1;
       const buf = Buffer.alloc(end - start + 1);
       await fh.read(buf, 0, buf.length, start);
-      const res = await c.fetchFn(init.data.upload_url, {
-        method: "PUT",
-        headers: { "Content-Type": "video/mp4", "Content-Length": String(buf.length), "Content-Range": `bytes ${start}-${end}/${v.size}` },
-        body: buf,
-      });
-      if (!res.ok) throw new PublishError("No se pudo subir el video a TikTok. Lo intentaremos de nuevo.", "transient");
+      const last = i === total - 1;
+      let res: Response;
+      try {
+        res = await c.fetchFn(init.data.upload_url, {
+          method: "PUT",
+          headers: { "Content-Type": contentType, "Content-Length": String(buf.length), "Content-Range": `bytes ${start}-${end}/${v.size}` },
+          body: buf,
+        });
+      } catch {
+        // after the last chunk TikTok may already be publishing
+        throw last ? uncertain("TikTok") : new PublishError("No se pudo subir el video a TikTok. Lo intentaremos de nuevo.", "transient");
+      }
+      if (!res.ok) throw last && res.status >= 500 ? uncertain("TikTok") : new PublishError("No se pudo subir el video a TikTok. Lo intentaremos de nuevo.", "transient");
     }
   } finally {
     await fh.close();
   }
   for (let i = 0; i < 60; i++) {
-    const s = await api(c, "TikTok", "https://open.tiktokapis.com/v2/post/publish/status/fetch/", { method: "POST", headers: auth, body: JSON.stringify({ publish_id: init.data.publish_id }) });
+    const s = await api(c, "TikTok", "https://open.tiktokapis.com/v2/post/publish/status/fetch/", { method: "POST", headers: auth, body: JSON.stringify({ publish_id: init.data.publish_id }) }, { commit: true });
     if (s.data?.status === "PUBLISH_COMPLETE") {
       const id = s.data.publicaly_available_post_id?.[0];
       const note = opts.privacy_level === "SELF_ONLY" ? "Se publicó como privada (solo tú la ves)." : null;
@@ -227,11 +256,13 @@ async function youtube(c: PublishCtx): Promise<PublishResult> {
     if (start.status === 403 && /quota/i.test(await start.text().catch(() => ""))) throw new PublishError("Se agotó la cuota diaria de YouTube. Lo intentaremos de nuevo.", "transient");
     throw new PublishError("YouTube rechazó la subida.", start.status >= 500 ? "transient" : "permanent");
   }
-  const video = await api(c, "YouTube", location, {
-    method: "PUT",
-    headers: { "Content-Type": "video/mp4", "Content-Length": String(v.size) },
-    body: await openAsBlob(v.path),
-  });
+  const video = await api(
+    c,
+    "YouTube",
+    location,
+    { method: "PUT", headers: { "Content-Type": extname(v.path).toLowerCase() === ".mov" ? "video/quicktime" : "video/mp4", "Content-Length": String(v.size) }, body: await openAsBlob(v.path) },
+    { commit: true },
+  );
   const note = video.status?.privacyStatus && video.status.privacyStatus !== "public" ? "YouTube dejó el video privado (el proyecto de Google aún no pasa la auditoría de la API)." : null;
   return { externalId: String(video.id), permalink: `https://youtube.com/shorts/${video.id}`, note };
 }
@@ -251,7 +282,7 @@ async function pinterest(c: PublishCtx): Promise<PublishResult> {
     method: "POST",
     headers: { Authorization: `Bearer ${c.accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({ board_id: board, title: cap.title, description: cap.text, ...(link ? { link } : {}), media_source }),
-  });
+  }, { commit: true });
   const note = carousel && imgs.length > 5 ? "Pinterest admite hasta 5 imágenes por pin: se publicaron las primeras 5." : null;
   return { externalId: String(pin.id), permalink: `https://www.pinterest.com/pin/${pin.id}/`, note };
 }

@@ -154,3 +154,45 @@ it("errors never leak the access token", async () => {
     expect((e as Error).message).not.toContain("TOKEN");
   }
 });
+
+describe("review fixes", () => {
+  it("a failure after Instagram accepted the publish is uncertain, never retried", async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json({ id: "C1" }))
+      .mockResolvedValueOnce(json({ status_code: "FINISHED" }))
+      .mockResolvedValueOnce(json({ error: { message: "oops" } }, 502));
+    await expect(ADAPTERS.Instagram(ctx({ fetchFn }))).rejects.toMatchObject({ kind: "uncertain" });
+  });
+  it("TikTok: a status error after the upload is uncertain", async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json({ data: { privacy_level_options: ["SELF_ONLY"], max_video_post_duration_sec: 600 }, error: { code: "ok" } }))
+      .mockResolvedValueOnce(json({ data: { publish_id: "PUB", upload_url: "https://upload.tiktok/x" }, error: { code: "ok" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockRejectedValueOnce(new Error("network"));
+    await expect(ADAPTERS.TikTok(ctx({ fetchFn, post: { ...ctx().post, platform_options: { tiktok: { privacy_level: "SELF_ONLY" } } } }))).rejects.toMatchObject({ kind: "uncertain" });
+  });
+  it("TikTok refuses a video longer than the account allows", async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json({ data: { privacy_level_options: ["SELF_ONLY"], max_video_post_duration_sec: 60 }, error: { code: "ok" } }));
+    const media = { video: { url: "https://s/v.mp4", path: file, size: 1024, duration: 95 }, images: [] };
+    await expect(ADAPTERS.TikTok(ctx({ fetchFn, media, post: { ...ctx().post, platform_options: { tiktok: { privacy_level: "SELF_ONLY" } } } }))).rejects.toThrow(/60 s/);
+  });
+  it("TikTok sends .mov files as video/quicktime", async () => {
+    const mov = join(dir, "v.mov");
+    writeFileSync(mov, Buffer.alloc(100, 1));
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json({ data: { privacy_level_options: ["SELF_ONLY"] }, error: { code: "ok" } }))
+      .mockResolvedValueOnce(json({ data: { publish_id: "PUB", upload_url: "https://upload.tiktok/x" }, error: { code: "ok" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(json({ data: { status: "PUBLISH_COMPLETE", publicaly_available_post_id: [1] }, error: { code: "ok" } }));
+    await ADAPTERS.TikTok(ctx({ fetchFn, media: { video: { url: "u", path: mov, size: 100 }, images: [] }, post: { ...ctx().post, platform_options: { tiktok: { privacy_level: "SELF_ONLY" } } } }));
+    expect((fetchFn.mock.calls[2] as any)[1].headers["Content-Type"]).toBe("video/quicktime");
+  });
+  it("a Meta OAuthException with code 100 is a content error, not an expired session", async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json({ error: { message: "Invalid parameter", type: "OAuthException", code: 100 } }, 400));
+    await expect(ADAPTERS.Instagram(ctx({ fetchFn }))).rejects.toMatchObject({ kind: "permanent" });
+  });
+  it("a Meta error flagged is_transient is retried", async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json({ error: { message: "temporary", type: "OAuthException", code: 2, is_transient: true } }, 400));
+    await expect(ADAPTERS.Instagram(ctx({ fetchFn }))).rejects.toMatchObject({ kind: "transient" });
+  });
+});

@@ -26,6 +26,7 @@ export interface Post {
   publish_consent_at: string | null;
   platform_options: Record<string, any>;
   media: { path: string; kind: "image" | "video" }[];
+  consent_snapshot?: any;
 }
 
 export const EMPTY_POST: Omit<Post, "id"> = {
@@ -106,7 +107,7 @@ export default function PostDrawer(props: {
       if (bad.length) return setErr(`Para autorizar la publicación automática, resuelve: ${bad.map((b) => b.reason).join(" ")}`);
       if (p.platforms.includes("TikTok") && !auto.platform_options.tiktok?.privacy_level) return setErr("Elige quién puede ver el video en TikTok.");
     }
-    const consentAt = auto.consent && status === "programada" ? (original.publish_consent_at && !contentChanged ? original.publish_consent_at : new Date().toISOString()) : null;
+    const consentAt = auto.consent && status === "programada" ? (original.publish_consent_at && !contentChanged && !auto.reauth ? original.publish_consent_at : new Date().toISOString()) : null;
     setBusy(true);
     const e = await props.onSave(
       {
@@ -163,7 +164,7 @@ export default function PostDrawer(props: {
               {p.output_id && <span>video aprobado de la biblioteca</span>}
             </div>
           )}
-          <AutoPublish post={{ id: original.id, platforms: p.platforms, format: p.format, status: p.status, output_id: original.output_id, carousel_id: original.carousel_id }} value={auto} onChange={setAuto} contentChanged={contentChanged} />
+          <AutoPublish post={{ id: original.id, platforms: p.platforms, format: p.format, status: p.status, output_id: original.output_id, carousel_id: original.carousel_id, consent_snapshot: original.consent_snapshot, publish_consent_at: original.publish_consent_at }} value={auto} onChange={setAuto} contentChanged={contentChanged} />
           {err && <div className="alert err">{err}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
             <button className="btn" onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>

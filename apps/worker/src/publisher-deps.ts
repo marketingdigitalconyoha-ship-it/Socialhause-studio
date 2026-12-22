@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { tmpdir } from "node:os";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { decrypt, encrypt } from "@sh/core";
+import { decrypt, encrypt, probe } from "@sh/core";
 import { envFromProcess, refreshTokens } from "@sh/core/oauth";
-import { ADAPTERS } from "./social";
+import { ADAPTERS, PublishError } from "./social";
 import type { PubDeps, PostRow } from "./publisher";
 import { supabaseStorage } from "./storage";
 
@@ -33,13 +33,21 @@ export function supabasePubDeps(sb: SupabaseClient): PubDeps {
       const r = must(await sb.rpc("claim_publication")) as any;
       return r?.id ? r : null;
     },
-    getPost: async (id) => (await sb.from("posts").select("*").eq("id", id).maybeSingle()).data as any,
+    getPost: async (id) => must(await sb.from("posts").select("*").eq("id", id).maybeSingle()) as any,
     getAccount: async (uid, platform) => {
-      const { data: a } = await sb.from("social_accounts").select("id,platform,status,external_id,settings,expires_at").eq("user_id", uid).eq("platform", platform).maybeSingle();
+      const a = must(await sb.from("social_accounts").select("id,platform,status,external_id,settings,expires_at").eq("user_id", uid).eq("platform", platform).maybeSingle()) as any;
       if (!a) return null;
-      const { data: t } = await sb.from("social_tokens").select("access_token,refresh_token").eq("account_id", a.id).maybeSingle();
-      if (!t) return { ...(a as any), status: a.status === "conectada" ? "reconectar" : a.status, accessToken: "", refreshToken: null };
-      return { ...(a as any), accessToken: decrypt(t.access_token), refreshToken: t.refresh_token ? decrypt(t.refresh_token) : null };
+      const t = must(await sb.from("social_tokens").select("access_token,refresh_token").eq("account_id", a.id).maybeSingle()) as any;
+      const broken = async () => {
+        await sb.from("social_accounts").update({ status: "reconectar", last_error: "No pudimos leer la sesión guardada.", updated_at: new Date().toISOString() }).eq("id", a.id);
+        return { ...a, status: "reconectar", accessToken: "", refreshToken: null };
+      };
+      if (!t) return a.status === "conectada" ? broken() : { ...a, accessToken: "", refreshToken: null };
+      try {
+        return { ...a, accessToken: decrypt(t.access_token), refreshToken: t.refresh_token ? decrypt(t.refresh_token) : null };
+      } catch {
+        return broken(); // e.g. TOKEN_ENC_KEY changed
+      }
     },
     saveTokens: async (id, t) => {
       must(await sb.from("social_tokens").update({ access_token: encrypt(t.accessToken), ...(t.refreshToken ? { refresh_token: encrypt(t.refreshToken) } : {}), updated_at: new Date().toISOString() }).eq("account_id", id));
@@ -56,22 +64,25 @@ export function supabasePubDeps(sb: SupabaseClient): PubDeps {
       const uid = post.user_id;
       let video: { bucket: string; path: string } | null = null;
       let images: { bucket: string; path: string }[] = [];
+      const snap = (post as any).consent_snapshot ?? {};
       if (post.output_id) {
-        const { data: o } = await sb.from("outputs").select("file_path,user_id,status").eq("id", post.output_id).maybeSingle();
-        if (o?.file_path && o.user_id === uid) video = { bucket: "outputs", path: own(uid, o.file_path) };
+        const o = must(await sb.from("outputs").select("file_path,user_id,status").eq("id", post.output_id).maybeSingle()) as any;
+        if (!o || o.user_id !== uid) throw new PublishError("El video vinculado ya no existe.", "permanent");
+        if (o.status !== "aprobado") throw new PublishError("El video vinculado ya no está aprobado. Apruébalo y vuelve a autorizar la publicación.", "permanent");
+        if (!o.file_path || o.file_path !== snap.output_file) throw new PublishError("El video cambió después de autorizar la publicación. Revísalo y vuelve a autorizarla.", "permanent");
+        video = { bucket: "outputs", path: own(uid, o.file_path) };
       }
       if (!video) {
         const v = (post.media ?? []).find((m) => m.kind === "video");
         if (v) video = { bucket: "post-media", path: own(uid, v.path) };
       }
       if (post.carousel_id) {
-        const { data: c } = await sb.from("carousels").select("user_id,export_paths,exported_at,updated_at").eq("id", post.carousel_id).maybeSingle();
-        if (c && c.user_id === uid && c.export_paths?.length) {
-          if (c.exported_at && c.updated_at && new Date(c.updated_at).getTime() > new Date(c.exported_at).getTime() + 5000) {
-            throw new Error("Un carrusel cambió después de prepararlo para publicar. Ábrelo y vuelve a prepararlo.");
-          }
-          images = c.export_paths.map((p: string) => ({ bucket: "post-media", path: own(uid, p) }));
-        }
+        const c = must(await sb.from("carousels").select("user_id,export_paths,exported_at").eq("id", post.carousel_id).maybeSingle()) as any;
+        if (!c || c.user_id !== uid) throw new PublishError("El carrusel vinculado ya no existe.", "permanent");
+        if (!c.export_paths?.length) throw new PublishError("Un carrusel necesita imágenes: ábrelo y toca \"Preparar para publicar\".", "permanent");
+        const same = c.exported_at && snap.carousel_exported_at && new Date(c.exported_at).getTime() === new Date(snap.carousel_exported_at).getTime();
+        if (!same) throw new PublishError("Las imágenes del carrusel cambiaron después de autorizar la publicación. Revísalas y vuelve a autorizarla.", "permanent");
+        images = c.export_paths.map((p: string) => ({ bucket: "post-media", path: own(uid, p) }));
       }
       if (!images.length) images = (post.media ?? []).filter((m) => m.kind === "image").map((m) => ({ bucket: "post-media", path: own(uid, m.path) }));
 
@@ -84,7 +95,13 @@ export function supabasePubDeps(sb: SupabaseClient): PubDeps {
           dir = mkdtempSync(join(process.env.WORK_DIR || tmpdir(), "pub-"));
           const file = join(dir, `video${extname(video.path) || ".mp4"}`);
           await storage.download(video.bucket, video.path, file);
-          media.video = { url, path: file, size: statSync(file).size };
+          let duration: number | undefined;
+          try {
+            duration = (await probe(file)).duration;
+          } catch {
+            duration = undefined;
+          }
+          media.video = { url, path: file, size: statSync(file).size, duration };
         }
       }
       for (const im of images) media.images.push({ url: await signed(im.bucket, im.path) });

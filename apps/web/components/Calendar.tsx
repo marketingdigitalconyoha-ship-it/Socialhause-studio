@@ -8,7 +8,7 @@ import PostDrawer, { EMPTY_POST, type Post } from "./PostDrawer";
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DOW = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const SHORT: Record<string, string> = { Instagram: "IG", TikTok: "TT", Facebook: "FB", YouTube: "YT", Pinterest: "PI" };
-const COLS = "id,title,platforms,format,status,type,scheduled_at,published_at,caption,hashtags,notes,output_id,carousel_id,campaign_id,campaign_day,publish_consent_at,platform_options,media";
+const COLS = "id,title,platforms,format,status,type,scheduled_at,published_at,caption,hashtags,notes,output_id,carousel_id,campaign_id,campaign_day,publish_consent_at,platform_options,media,consent_snapshot";
 
 interface Settings { timezone: string; slots: Record<string, string[]>; max_per_day: number }
 

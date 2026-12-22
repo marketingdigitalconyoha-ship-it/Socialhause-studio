@@ -22,6 +22,7 @@ export interface PostRow {
   format: string;
   status: string;
   publish_consent_at: string | null;
+  scheduled_at?: string | null;
   caption: string;
   hashtags: string[];
   platform_options: Record<string, any>;
@@ -88,38 +89,54 @@ async function fail(d: PubDeps, p: Pub, post: PostRow | null, msg: string, retry
 }
 
 export async function publishOne(d: PubDeps, p: Pub): Promise<void> {
-  const post = await d.getPost(p.post_id);
-  if (!post || post.user_id !== p.user_id || post.status !== "programada" || !post.publish_consent_at || !post.platforms.includes(p.platform)) {
-    await d.updatePublication(p.id, { status: "omitida", error: "Ya no estaba programada o autorizada para esta red." });
-    return;
-  }
-  const platform = p.platform as Platform;
-  const account = await d.getAccount(p.user_id, platform);
-  const ready = readiness({ platforms: [platform], format: post.format }, { accounts: account ? [account] : [], media: { video: true, images: 10 } })[0];
-  if (!ready.ok) return fail(d, p, post, ready.reason!, false);
-  const acc = account!;
-
-  let token = acc.accessToken;
-  if (acc.expires_at && new Date(acc.expires_at).getTime() < d.now().getTime() + 60 * 60_000) {
-    try {
-      const n = await d.refresh(platform, { accessToken: acc.accessToken, refreshToken: acc.refreshToken });
-      if (n) {
-        token = n.accessToken;
-        await d.saveTokens(acc.id, n);
-      }
-    } catch (e) {
-      if (e instanceof OAuthError && e.reconnect) {
-        await d.updateAccount(acc.id, { status: "reconectar", last_error: "La sesión venció." });
-        return fail(d, p, post, `La sesión de ${platform} venció. Vuelve a conectar la cuenta en Redes.`, false);
-      }
-      return fail(d, p, post, `No pudimos renovar la sesión de ${platform}. Lo intentaremos de nuevo.`, true);
-    }
-  }
-
+  // ── before anything is sent: every failure here is safe to retry ──
+  let post: PostRow | null = null;
+  let acc: AccountRow;
+  let token: string;
   let resolved: Awaited<ReturnType<PubDeps["resolveMedia"]>> | null = null;
+  const platform = p.platform as Platform;
   try {
+    post = await d.getPost(p.post_id);
+    if (!post || post.user_id !== p.user_id || post.status !== "programada" || !post.publish_consent_at || !post.platforms.includes(p.platform)) {
+      await d.updatePublication(p.id, { status: "omitida", error: "Ya no estaba programada o autorizada para esta red." });
+      return;
+    }
+    if (post.scheduled_at && new Date(post.scheduled_at).getTime() > d.now().getTime() + 60_000) {
+      await d.updatePublication(p.id, { status: "omitida", error: "Se reprogramó: saldrá en la nueva fecha." });
+      return;
+    }
+    const account = await d.getAccount(p.user_id, platform);
+    const ready = readiness({ platforms: [platform], format: post.format }, { accounts: account ? [account] : [], media: { video: true, images: 10 } })[0];
+    if (!ready.ok) return fail(d, p, post, ready.reason!, false);
+    acc = account!;
+    token = acc.accessToken;
+    if (acc.expires_at && new Date(acc.expires_at).getTime() < d.now().getTime() + 60 * 60_000) {
+      try {
+        const n = await d.refresh(platform, { accessToken: acc.accessToken, refreshToken: acc.refreshToken });
+        if (n) {
+          token = n.accessToken;
+          await d.saveTokens(acc.id, n);
+        }
+      } catch (e) {
+        if (e instanceof OAuthError && e.reconnect) {
+          await d.updateAccount(acc.id, { status: "reconectar", last_error: "La sesión venció." });
+          return fail(d, p, post, `La sesión de ${platform} venció. Vuelve a conectar la cuenta en Redes.`, false);
+        }
+        return fail(d, p, post, `No pudimos renovar la sesión de ${platform}. Lo intentaremos de nuevo.`, true);
+      }
+    }
     resolved = await d.resolveMedia(post, platform);
-    const r = await d.adapters[platform]({
+  } catch (e) {
+    await resolved?.cleanup().catch(() => {});
+    if (e instanceof PublishError) return fail(d, p, post, e.message, e.kind === "transient");
+    console.error(`[publisher] ${p.id} before publishing`, e);
+    return fail(d, p, post, "No pudimos preparar la publicación. Lo intentaremos de nuevo.", true);
+  }
+
+  // ── sending: errors are classified by the adapter ──
+  let result: PublishResult;
+  try {
+    result = await d.adapters[platform]({
       accessToken: token,
       externalId: acc.external_id,
       settings: acc.settings ?? {},
@@ -128,19 +145,25 @@ export async function publishOne(d: PubDeps, p: Pub): Promise<void> {
       fetchFn: d.fetchFn ?? fetch,
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
     });
-    await d.updatePublication(p.id, { status: "publicada", external_id: r.externalId, permalink: r.permalink, error: r.note, published_at: d.now().toISOString() });
   } catch (e) {
+    await resolved.cleanup().catch(() => {});
     if (e instanceof PublishError) {
-      if (e.kind === "auth") await d.updateAccount(acc.id, { status: "reconectar", last_error: e.message });
-      await fail(d, p, post, e.message, e.kind === "transient");
-    } else {
-      console.error(`[publisher] ${p.id}`, e);
-      await fail(d, p, post, e instanceof Error && /^(Falta|Un carrusel|Pinterest|Archivo)/.test(e.message) ? e.message : "Algo falló al publicar. Lo intentaremos de nuevo.", !(e instanceof Error && /^(Falta|Un carrusel|Pinterest|Archivo)/.test(e.message)));
+      if (e.kind === "auth") await d.updateAccount(acc.id, { status: "reconectar", last_error: e.message }).catch(() => {});
+      return fail(d, p, post, e.message, e.kind === "transient");
     }
-  } finally {
-    await resolved?.cleanup().catch(() => {});
+    // unknown error while talking to the network: it may have gone out, so never retry automatically
+    console.error(`[publisher] ${p.id} while publishing`, e);
+    return fail(d, p, post, `${platform} pudo haber recibido la publicación, pero algo falló. Revisa tu perfil antes de reintentar.`, false);
   }
-  await finalize(d, post);
+  await resolved.cleanup().catch(() => {});
+
+  // ── it is live: record it; if the database fails, leave the row "publicando" (the reaper asks the user to check, never re-publishes) ──
+  try {
+    await d.updatePublication(p.id, { status: "publicada", external_id: result.externalId, permalink: result.permalink, error: result.note, published_at: d.now().toISOString() });
+    await finalize(d, post);
+  } catch (e) {
+    console.error(`[publisher] ${p.id} published but not recorded`, e);
+  }
 }
 
 /** When every platform of a post is done, the post is publicada. */
