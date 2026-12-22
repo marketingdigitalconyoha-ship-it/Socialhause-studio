@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { sameInstant } from "@/lib/calendar";
 import { FORMATS, FORMAT_LABEL, PLATFORMS, STATUSES, STATUS_LABEL, canTransition, compatible, utcToZoned, zonedToUtc } from "@sh/core/web";
 
 export interface Post {
@@ -69,7 +70,7 @@ export default function PostDrawer(props: {
     if (c) return setErr(c);
     if ((date && !time) || (!date && time)) return setErr("Elige fecha y hora, o deja ambas vacías.");
     const scheduled_at = date && time ? zonedToUtc(date, time, tz).toISOString() : null;
-    const moved = scheduled_at !== original.scheduled_at;
+    const moved = !sameInstant(scheduled_at, original.scheduled_at);
     if (scheduled_at && moved && new Date(scheduled_at).getTime() < Date.now() && p.status !== "publicada") return setErr("Esa fecha ya pasó. Elige una fecha futura.");
     let status = p.status;
     if (!scheduled_at && status === "programada") status = "aprobada";

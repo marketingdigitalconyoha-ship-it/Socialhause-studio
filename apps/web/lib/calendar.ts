@@ -1,4 +1,4 @@
-import { addDays, approachById, campaignToPosts, daysBetween, schedule, type Piece } from "@sh/core/web";
+import { addDays, approachById, campaignToPosts, daysBetween, schedule, utcToZoned, type Piece } from "@sh/core/web";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (y: number, m0: number, d: number) => {
@@ -48,6 +48,13 @@ export function fromCarousel(c: { id: string; title: string; status: string; cap
   };
 }
 
+/** True when two timestamps (any ISO format, or both empty) are the same instant. */
+export const sameInstant = (a: string | null, b: string | null): boolean => (a && b ? new Date(a).getTime() === new Date(b).getTime() : !a && !b);
+
+/** What to save when a post is dropped on a date: approved posts become scheduled, like in organize. */
+export const dropPatch = (p: { status: string }, scheduled_at: string): { scheduled_at: string; status?: string } =>
+  p.status === "aprobada" ? { scheduled_at, status: "programada" } : { scheduled_at };
+
 export type Result = { status: number; body: unknown };
 const fail = (status: number, error: string): Result => ({ status, body: { error } });
 
@@ -85,7 +92,7 @@ export async function organize(d: CalDeps, r: { from: string; to: string }): Pro
   const s = await d.loadSettings();
   const posts = await d.loadUnscheduled();
   if (!posts.length) return { status: 200, body: { placed: 0, unplaced: 0, unplacedIds: [] } };
-  const pad1 = (x: string, n: number) => new Date(new Date(`${addDays(x, n)}T00:00:00Z`).getTime()).toISOString();
+  const pad1 = (x: string, n: number) => new Date(`${addDays(x, n)}T00:00:00Z`).toISOString();
   const scheduled = await d.loadScheduled(pad1(r.from, -1), pad1(r.to, 2));
   const taken = scheduled.flatMap((p) => p.platforms.map((platform) => ({ platform, at: new Date(p.scheduled_at) })));
   const res = schedule({ posts, taken, from: r.from, to: r.to, tz: s.timezone, slots: s.slots, maxPerDay: s.max_per_day, now: d.now() });
@@ -105,7 +112,11 @@ export async function addCampaign(d: CalDeps, r: { campaignId: string; start: st
   if (c.status !== "listo") return fail(409, "La campaña todavía no está lista.");
   if (await d.campaignAlreadyAdded(c.id)) return fail(409, "Esta campaña ya está en tu calendario.");
   const s = await d.loadSettings();
-  const drafts = campaignToPosts(c.plan.pieces ?? [], r.start, s.timezone, s.slots, d.now());
+  if (r.start < utcToZoned(d.now(), s.timezone).date) return fail(400, "La fecha de inicio no puede estar en el pasado.");
+  const lastDay = Math.max(1, ...(c.plan.pieces ?? []).map((p) => p.day));
+  const scheduled = await d.loadScheduled(new Date(`${addDays(r.start, -1)}T00:00:00Z`).toISOString(), new Date(`${addDays(r.start, lastDay + 30)}T00:00:00Z`).toISOString());
+  const taken = scheduled.flatMap((p) => p.platforms.map((platform) => ({ platform, at: new Date(p.scheduled_at) })));
+  const drafts = campaignToPosts(c.plan.pieces ?? [], r.start, s.timezone, s.slots, d.now(), { taken, maxPerDay: s.max_per_day });
   const added = await d.insertPosts(drafts.map((p) => ({ ...p, campaign_id: c.id })));
   return { status: 200, body: { added } };
 }

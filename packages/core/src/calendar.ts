@@ -25,6 +25,12 @@ export const DEFAULT_SLOTS: Record<Platform, string[]> = {
 };
 export const DEFAULT_MAX_PER_DAY = 2;
 
+/** The user's hours for a platform, or the defaults when the list is empty or missing. */
+export function slotsFor(slots: Record<string, string[]>, platform: string): string[] {
+  const own = (slots[platform] ?? []).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+  return [...(own.length ? own : DEFAULT_SLOTS[platform as Platform] ?? DEFAULT_SLOTS.Instagram)].sort();
+}
+
 const SUPPORTS: Record<Format, Platform[]> = {
   reel: ["Instagram", "TikTok", "Facebook", "YouTube", "Pinterest"],
   short: ["Instagram", "TikTok", "Facebook", "YouTube"],
@@ -168,8 +174,7 @@ export function schedule(input: ScheduleInput): { placed: { id: string; at: Date
   const slotOn = (p: SchedPost, day: string, after: number): Date | null => {
     const plats = p.platforms.length ? p.platforms : ["Instagram"];
     if (plats.some((pl) => (dayCount.get(`${pl}|${day}`) ?? 0) >= maxPerDay)) return null;
-    const times = [...(slots[plats[0]] ?? DEFAULT_SLOTS.Instagram)].sort();
-    for (const t of times) {
+    for (const t of slotsFor(slots, plats[0])) {
       const at = zonedToUtc(day, t, tz);
       if (at.getTime() <= Math.max(now.getTime(), after)) continue;
       if (plats.some((pl) => slotUsed.has(`${pl}|${at.getTime()}`))) continue;
@@ -242,30 +247,53 @@ export interface PostDraft {
   campaign_day: number | null;
 }
 
-export function campaignToPosts(pieces: Piece[], startDate: string, tz: string, slots: Record<string, string[]>, now: Date): PostDraft[] {
-  return pieces.map((pc) => {
+export function campaignToPosts(
+  pieces: Piece[],
+  startDate: string,
+  tz: string,
+  slots: Record<string, string[]>,
+  now: Date,
+  opts: { taken?: { platform: string; at: Date }[]; maxPerDay?: number } = {},
+): PostDraft[] {
+  const maxPerDay = opts.maxPerDay ?? DEFAULT_MAX_PER_DAY;
+  const used = new Set((opts.taken ?? []).map((t) => `${t.platform}|${t.at.getTime()}`));
+  const perDay = new Map<string, number>();
+  for (const t of opts.taken ?? []) {
+    const k = `${t.platform}|${utcToZoned(t.at, tz).date}`;
+    perDay.set(k, (perDay.get(k) ?? 0) + 1);
+  }
+  const order = pieces.map((pc, i) => ({ pc, i })).sort((a, b) => a.pc.day - b.pc.day || a.i - b.i);
+  const out: PostDraft[] = new Array(pieces.length);
+  for (const { pc, i } of order) {
     const platform: Platform = (PLATFORMS as readonly string[]).includes(pc.platform) ? (pc.platform as Platform) : "Instagram";
     let format: Format = (FORMATS as readonly string[]).includes(pc.format) ? (pc.format as Format) : "post";
     let platforms: Platform[] = [platform];
     if (compatible(format, platforms) && format === "historia") format = "post";
     if (compatible(format, platforms)) platforms = ["Instagram"];
-    const times = [...(slots[platforms[0]] ?? DEFAULT_SLOTS.Instagram)].sort();
+    const pl = platforms[0];
+    const times = slotsFor(slots, pl);
     let day = addDays(startDate, Math.max(0, pc.day - 1));
     let at: Date | null = null;
-    for (let tries = 0; tries < 60 && !at; tries++) {
-      for (const t of times) {
-        const cand = zonedToUtc(day, t, tz);
-        if (cand.getTime() > now.getTime()) {
-          at = cand;
-          break;
+    for (let tries = 0; tries < 90 && !at; tries++) {
+      if ((perDay.get(`${pl}|${day}`) ?? 0) < maxPerDay) {
+        for (const t of times) {
+          const cand = zonedToUtc(day, t, tz);
+          if (cand.getTime() > now.getTime() && !used.has(`${pl}|${cand.getTime()}`)) {
+            at = cand;
+            break;
+          }
         }
       }
       if (!at) day = addDays(day, 1);
     }
+    if (at) {
+      used.add(`${pl}|${at.getTime()}`);
+      perDay.set(`${pl}|${day}`, (perDay.get(`${pl}|${day}`) ?? 0) + 1);
+    }
     const notes = [pc.hook && `Gancho: ${pc.hook}`, pc.script && `Guion:\n${pc.script}`, pc.cta && `CTA: ${pc.cta}`, pc.needs_real_testimonial && "Usa un testimonio real de una clienta, con su permiso."]
       .filter(Boolean)
       .join("\n\n");
-    return {
+    out[i] = {
       title: pc.title,
       platforms,
       format,
@@ -277,5 +305,6 @@ export function campaignToPosts(pieces: Piece[], startDate: string, tz: string, 
       scheduled_at: at ? at.toISOString() : null,
       campaign_day: pc.day,
     };
-  });
+  }
+  return out;
 }

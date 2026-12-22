@@ -66,4 +66,9 @@ do $$ begin
   update posts set user_id = auth.uid();
   raise exception 'FAIL: user_id writable';
 exception when insufficient_privilege then null; end $$;
+set test.uid = '00000000-0000-0000-0000-0000000000f1';
+do $$ begin
+  insert into posts (title, platforms, format, carousel_id) values ('dup',array['Instagram'],'carrusel','50000000-0000-0000-0000-000000000001');
+  raise exception 'FAIL: same carousel added twice';
+exception when others then if sqlerrm like 'FAIL:%' then raise; end if; end $$;
 select 'FASE 3 RLS TESTS PASSED' as result;

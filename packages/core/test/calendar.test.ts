@@ -91,3 +91,29 @@ describe("campaignToPosts", () => {
     expect(r[0].format).toBe("post");
   });
 });
+
+describe("campaignToPosts without stacking", () => {
+  const piece = (day: number) => ({ day, platform: "Instagram", format: "post", title: `D${day}`, type: "venta", caption: "", hashtags: [] }) as any;
+  it("gives pieces of the same day different slots and respects max per day", () => {
+    const r = campaignToPosts([piece(2), piece(2), piece(2)], "2027-01-11", SD, DEFAULT_SLOTS, now, { maxPerDay: 2 });
+    const at = r.map((p) => p.scheduled_at);
+    expect(new Set(at).size).toBe(3);
+    expect(utcToZoned(new Date(at[2]!), SD).date).toBe("2027-01-13");
+  });
+  it("avoids slots already taken in the calendar", () => {
+    const taken = [{ platform: "Instagram", at: zonedToUtc("2027-01-12", "12:00", SD) }];
+    const r = campaignToPosts([piece(2)], "2027-01-11", SD, DEFAULT_SLOTS, now, { taken });
+    expect(utcToZoned(new Date(r[0].scheduled_at!), SD).time).toBe("19:00");
+  });
+  it("falls back to default hours when a platform has none", () => {
+    const r = campaignToPosts([piece(2)], "2027-01-11", SD, { ...DEFAULT_SLOTS, Instagram: [] }, now);
+    expect(r[0].scheduled_at).not.toBeNull();
+  });
+});
+
+describe("schedule with empty slots", () => {
+  it("uses default hours instead of failing", () => {
+    const r = schedule({ ...base, slots: { ...DEFAULT_SLOTS, Instagram: [] }, posts: [{ id: "a", platforms: ["Instagram"], format: "post" }] });
+    expect(r.placed).toHaveLength(1);
+  });
+});

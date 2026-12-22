@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { monthGrid, weekDays, fromOutput, fromCarousel, organize, addCampaign, type CalDeps } from "../lib/calendar";
+import { monthGrid, weekDays, fromOutput, fromCarousel, organize, addCampaign, sameInstant, dropPatch, type CalDeps } from "../lib/calendar";
 
 describe("grids", () => {
   it("month grid starts on Monday and covers the month", () => {
@@ -81,5 +81,28 @@ describe("addCampaign", () => {
   it("rejects an invalid start date", async () => {
     const { d } = deps();
     expect((await addCampaign(d, { campaignId: "camp", start: "mañana" })).status).toBe(400);
+  });
+});
+
+describe("review fixes", () => {
+  it("compares instants, not strings", () => {
+    expect(sameInstant("2027-01-15T23:00:00+00:00", "2027-01-15T23:00:00.000Z")).toBe(true);
+    expect(sameInstant(null, null)).toBe(true);
+    expect(sameInstant("2027-01-15T23:00:00Z", null)).toBe(false);
+  });
+  it("dropping an approved post schedules it", () => {
+    expect(dropPatch({ status: "aprobada" }, "2027-01-15T23:00:00.000Z")).toEqual({ scheduled_at: "2027-01-15T23:00:00.000Z", status: "programada" });
+    expect(dropPatch({ status: "borrador" }, "2027-01-15T23:00:00.000Z")).toEqual({ scheduled_at: "2027-01-15T23:00:00.000Z" });
+  });
+  it("rejects a campaign start date in the past", async () => {
+    const { d } = deps();
+    expect((await addCampaign(d, { campaignId: "camp", start: "2027-01-01" })).status).toBe(400);
+  });
+  it("passes existing scheduled posts so campaign pieces avoid them", async () => {
+    const loadScheduled = vi.fn(async () => [{ platforms: ["Instagram"], scheduled_at: "2027-01-12T16:00:00Z" }]);
+    const { d } = deps({ loadScheduled });
+    await addCampaign(d, { campaignId: "camp", start: "2027-01-12" });
+    expect(loadScheduled).toHaveBeenCalled();
+    expect((d.insertPosts as any).mock.calls[0][0][0].scheduled_at).not.toBe("2027-01-12T16:00:00.000Z");
   });
 });

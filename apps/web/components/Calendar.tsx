@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FORMAT_LABEL, PLATFORMS, STATUSES, STATUS_LABEL, addDays, utcToZoned, zonedToUtc, type Format, type Status } from "@sh/core/web";
+import { FORMAT_LABEL, PLATFORMS, STATUSES, STATUS_LABEL, addDays, slotsFor, utcToZoned, zonedToUtc, type Format, type Status } from "@sh/core/web";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { monthGrid, weekDays } from "@/lib/calendar";
+import { dropPatch, monthGrid, weekDays } from "@/lib/calendar";
 import PostDrawer, { EMPTY_POST, type Post } from "./PostDrawer";
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -79,14 +79,14 @@ export default function Calendar({ initialSettings }: { initialSettings: Setting
     if (!id) return;
     const p = [...posts, ...unscheduled].find((x) => x.id === id);
     if (!p) return;
-    const keep = p.scheduled_at ? utcToZoned(new Date(p.scheduled_at), tz).time : (settings.slots[p.platforms[0]] ?? ["12:00"])[0];
+    const keep = p.scheduled_at ? utcToZoned(new Date(p.scheduled_at), tz).time : slotsFor(settings.slots, p.platforms[0])[0];
     let at = zonedToUtc(day, keep, tz);
     if (at.getTime() <= Date.now()) {
-      const later = (settings.slots[p.platforms[0]] ?? []).map((t) => zonedToUtc(day, t, tz)).find((d) => d.getTime() > Date.now());
+      const later = slotsFor(settings.slots, p.platforms[0]).map((t) => zonedToUtc(day, t, tz)).find((d) => d.getTime() > Date.now());
       if (!later) return setMsg({ kind: "err", text: "No puedes programar en una fecha u hora que ya pasó." });
       at = later;
     }
-    const e = await savePost({ scheduled_at: at.toISOString() }, id);
+    const e = await savePost(dropPatch(p, at.toISOString()), id);
     setMsg(e ? { kind: "err", text: e } : { kind: "ok", text: `Movida al ${Number(day.slice(8))} de ${MONTHS[Number(day.slice(5, 7)) - 1]} a las ${utcToZoned(at, tz).time}.` });
   }
 

@@ -22,6 +22,7 @@ export default function CampaignView({ campaign }: { campaign: Campaign }) {
   const router = useRouter();
   const [filter, setFilter] = useState<string>("todas");
   const [start, setStart] = useState(() => new Date(Date.now() + 86400000).toLocaleDateString("en-CA"));
+  const minStart = new Date().toLocaleDateString("en-CA");
   const [cal, setCal] = useState<string>("");
   useEffect(() => {
     if (campaign.status !== "generando") return;
@@ -83,7 +84,7 @@ export default function CampaignView({ campaign }: { campaign: Campaign }) {
             );
           })}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 6 }}>
-            <label className="f" style={{ flex: 1, minWidth: 150 }}>Empieza el<input className="i" type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <label className="f" style={{ flex: 1, minWidth: 150 }}>Empieza el<input className="i" type="date" min={minStart} value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <button className="btn" onClick={addToCalendar} disabled={cal === "busy"}>{cal === "busy" ? "Agregando…" : "Agregar al calendario"}</button>
           </div>
           {cal && cal !== "busy" && <span className="small">{cal} {cal.startsWith("Listo") && <Link href="/calendario">Ver calendario</Link>}</span>}

@@ -34,6 +34,8 @@ create table public.posts (
 );
 create index on public.posts (user_id, scheduled_at);
 create index on public.posts (status, scheduled_at) where status = 'programada';
+create unique index posts_one_per_output on public.posts (output_id) where output_id is not null;
+create unique index posts_one_per_carousel on public.posts (carousel_id) where carousel_id is not null;
 
 create function public.check_post() returns trigger language plpgsql as $$
 begin
