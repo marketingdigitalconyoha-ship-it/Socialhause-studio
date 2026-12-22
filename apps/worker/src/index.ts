@@ -1,0 +1,39 @@
+import { tmpdir } from "node:os";
+import { serviceClient, supabaseDb, supabaseStorage } from "./storage";
+import { processProject, renderOne, type Deps, type JobRow } from "./pipeline";
+import { transcribe } from "./ai/transcribe";
+import { planEdits } from "./ai/planner";
+
+const POLL_MS = 3000;
+
+async function main() {
+  const sb = serviceClient();
+  const deps: Deps = {
+    db: supabaseDb(sb),
+    storage: supabaseStorage(sb),
+    transcribe: (p) => transcribe(p, { language: process.env.TRANSCRIBE_LANGUAGE || undefined }),
+    planEdits: (i) => planEdits(i),
+    workDir: process.env.WORK_DIR || tmpdir(),
+    fontsDir: process.env.FONTS_DIR,
+  };
+  console.log("SOCIALHAUS worker listo");
+  let stop = false;
+  process.on("SIGTERM", () => (stop = true));
+  while (!stop) {
+    const { data, error } = await sb.rpc("claim_job");
+    const job = data as (JobRow & { kind: string }) | null;
+    if (error) console.error("claim_job", error.message);
+    if (!job?.id) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      continue;
+    }
+    console.log(`job ${job.id} ${job.kind}`);
+    if (job.kind === "render_output") await renderOne(job, deps);
+    else await processProject(job, deps);
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
