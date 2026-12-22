@@ -26,7 +26,7 @@ Necesitas el plan Pro de Supabase porque el gratuito no permite subir archivos d
 
 1. Entra a supabase.com, crea una organización y un proyecto nuevo. Guarda la contraseña de la base de datos en un lugar seguro.
 2. Cambia el plan a **Pro**: *Organization → Billing*.
-3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas).
+3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite, en orden, con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas) y `supabase/migrations/0003_fase3.sql` (calendario).
 4. **Permite archivos de hasta 1 GB.** Ve a *Project Settings → Storage → Upload file size limit* y pon `1 GB`.
 5. **Activa el progreso en vivo.** Ve a *Database → Publications → supabase_realtime* y marca las tablas `jobs`, `outputs` y `projects`. Si el SQL del punto 3 ya lo hizo, aparecerán marcadas.
 6. **Copia tus claves.** Ve a *Project Settings → API* y guarda:
@@ -102,6 +102,12 @@ Vuelve a entrar y verás **Administración** en el menú. Ahí ves cuántas usua
 - Cada usuaria tiene **40 generaciones con IA al día** entre carruseles y campañas. Para cambiar el límite, edita `lim constant int := 40` en `0002_fase2.sql` y vuelve a ejecutar esa función.
 - Las fotos de productos y diapositivas van al bucket privado `media`, que crea el SQL.
 - Los carruseles se exportan desde el navegador de la usuaria en PNG (1080×1350, en un ZIP) y en PDF.
+
+## Fase 3: calendario
+
+- Cada usuaria elige su zona horaria y sus horarios por red en **Calendario → Horarios**. Si no los configura, se usan horarios por defecto en hora de Santo Domingo.
+- "Organizar con la agenda inteligente" reparte las publicaciones sin fecha del periodo que estás viendo. Las que están **Aprobadas** pasan a **Programadas**.
+- En esta fase, "Publicada" se marca a mano. La fase 4 publicará sola lo programado.
 
 ## Si algo falla
 

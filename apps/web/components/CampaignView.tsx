@@ -21,6 +21,8 @@ type Campaign = { id: string; name: string; goal: keyof typeof GOALS; days: numb
 export default function CampaignView({ campaign }: { campaign: Campaign }) {
   const router = useRouter();
   const [filter, setFilter] = useState<string>("todas");
+  const [start, setStart] = useState(() => new Date(Date.now() + 86400000).toLocaleDateString("en-CA"));
+  const [cal, setCal] = useState<string>("");
   useEffect(() => {
     if (campaign.status !== "generando") return;
     const t = setInterval(() => router.refresh(), 4000);
@@ -44,6 +46,12 @@ export default function CampaignView({ campaign }: { campaign: Campaign }) {
     );
   }
   const plan = campaign.plan;
+  const addToCalendar = async () => {
+    setCal("busy");
+    const res = await fetch("/api/calendar/campaign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ campaignId: campaign.id, start }) });
+    const j = await res.json().catch(() => ({}));
+    setCal(res.ok ? `Listo: ${j.added} piezas agregadas como borrador.` : j.error || "No pudimos agregarla.");
+  };
   const pieces = plan.pieces.filter((p) => filter === "todas" || p.type === filter);
   const byDay = new Map<number, Piece[]>();
   pieces.forEach((p) => byDay.set(p.day, [...(byDay.get(p.day) ?? []), p]));
@@ -74,7 +82,11 @@ export default function CampaignView({ campaign }: { campaign: Campaign }) {
               </div>
             );
           })}
-          <span className="small muted">Las piezas guardan su día. En la fase 3 se programan en el calendario.</span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 6 }}>
+            <label className="f" style={{ flex: 1, minWidth: 150 }}>Empieza el<input className="i" type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <button className="btn" onClick={addToCalendar} disabled={cal === "busy"}>{cal === "busy" ? "Agregando…" : "Agregar al calendario"}</button>
+          </div>
+          {cal && cal !== "busy" && <span className="small">{cal} {cal.startsWith("Listo") && <Link href="/calendario">Ver calendario</Link>}</span>}
         </div>
       </div>
 

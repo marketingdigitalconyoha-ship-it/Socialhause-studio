@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { approachById, type Word } from "@sh/core/web";
+import AddToCalendar from "./AddToCalendar";
 
 export interface Output {
   id: string;
@@ -101,6 +102,7 @@ export default function OutputCard({ output, onChange }: { output: Output; onCha
         <div className="acts">
           {ready && output.status !== "aprobado" && <button className="btn sm" disabled={busy} onClick={() => act(() => call(output.id, "PATCH", { action: "approve" }))}>Aprobar</button>}
           {ready && <button className="btn dark sm" disabled={busy} onClick={download}>Descargar</button>}
+          {output.status === "aprobado" && <AddToCalendar kind="output" id={output.id} />}
           {output.status !== "generando" && <button className="btn ghost sm" disabled={busy} onClick={() => setEditing((v) => !v)}>{editing ? "Cerrar edición" : "Editar"}</button>}
           {ready && output.status !== "descartado" && <button className="btn line sm" disabled={busy} onClick={() => act(() => call(output.id, "PATCH", { action: "discard" }))}>Descartar</button>}
         </div>

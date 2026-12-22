@@ -6,6 +6,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { FONTS } from "@/lib/validation";
 import { validatePhoto } from "@/lib/commerce";
 import Slide, { SlidePreview, type SlideData, type Theme } from "./Slide";
+import AddToCalendar from "./AddToCalendar";
 
 export interface CarouselRow {
   id: string;
@@ -158,6 +159,7 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
           <p className="small">{saved === "saving" ? "Guardando…" : saved === "err" ? "No se pudo guardar. Revisa tu conexión." : "Cambios guardados"} · {c.slides.length} diapositivas</p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <AddToCalendar kind="carousel" id={c.id} small={false} />
           <button className="btn dark" onClick={() => doExport("zip")} disabled={!!busy}>PNG (ZIP)</button>
           <button className="btn dark" onClick={() => doExport("pdf")} disabled={!!busy}>PDF</button>
           <button className={`btn ${c.status === "aprobado" ? "ghost" : ""}`} onClick={() => setC({ ...c, status: c.status === "aprobado" ? "borrador" : "aprobado" })}>
