@@ -142,13 +142,4 @@ do $$ begin
   if (select status from publications where post_id = '70000000-0000-0000-0000-0000000000b1' and platform = 'TikTok') <> 'pendiente' then raise exception 'FAIL: omitida not revived'; end if;
 end $$;
 reset role;
--- reconnecting Pinterest keeps the chosen board
-set role authenticated;
-set test.uid = '00000000-0000-0000-0000-0000000000b4';
-select save_social_account('Pinterest','pin','P','@p',null,'v1:a',null,null,'', '{"board_id":"b1","boards":[{"id":"b1"},{"id":"b2"}]}'::jsonb);
-update social_accounts set settings = settings || '{"board_id":"b2"}'::jsonb where platform = 'Pinterest';
-select save_social_account('Pinterest','pin','P','@p',null,'v1:a',null,null,'', '{"board_id":"b1","boards":[{"id":"b1"},{"id":"b2"}]}'::jsonb);
-do $$ begin
-  if (select settings->>'board_id' from social_accounts where platform = 'Pinterest') <> 'b2' then raise exception 'FAIL: board reset on reconnect'; end if;
-end $$;
 select 'FASE 4 RLS TESTS PASSED' as result;

@@ -9,7 +9,6 @@ const INFO: Record<string, { what: string; limit: string }> = {
   Facebook: { what: "Reels, publicaciones con fotos, carruseles e historias en tu página.", limit: "Necesita una página de Facebook. Funciona con cuentas de prueba hasta que Meta apruebe la app." },
   TikTok: { what: "Videos publicados directo en tu perfil.", limit: "Hasta que TikTok audite la app, solo publica en cuentas privadas y como \"solo yo\"." },
   YouTube: { what: "Shorts subidos a tu canal.", limit: "Hasta que Google audite el proyecto, los videos quedan privados." },
-  Pinterest: { what: "Pines de imagen y pines carrusel en el tablero que elijas.", limit: "Con acceso de prueba Pinterest no crea pines: hace falta el acceso estándar." },
 };
 const STATUS: Record<string, [string, string]> = { pendiente: ["En cola", ""], publicando: ["Publicando", "fuchsia"], publicada: ["Publicada", "ok"], error: ["Error", "err"], omitida: ["Omitida", ""] };
 
@@ -27,19 +26,6 @@ export default function SocialAccounts(props: { accounts: Account[]; publication
     const r = await fetch(`/api/social/${p.toLowerCase()}/disconnect`, { method: "POST" });
     setBusy(null);
     setMsg(r.ok ? { kind: "ok", text: `${p} quedó desconectada.` } : { kind: "err", text: "No pudimos desconectarla." });
-    router.refresh();
-  }
-  async function setBoard(acc: Account, board_id: string) {
-    await sb.from("social_accounts").update({ settings: { ...acc.settings, board_id }, updated_at: new Date().toISOString() }).eq("id", acc.id);
-    router.refresh();
-  }
-  async function reloadBoards(acc: Account) {
-    setBusy("Pinterest");
-    const r = await fetch("/api/social/pinterest/boards");
-    const j = await r.json().catch(() => ({}));
-    setBusy(null);
-    if (!r.ok) return setMsg({ kind: "err", text: j.error || "No pudimos leer tus tableros." });
-    await sb.from("social_accounts").update({ settings: { ...acc.settings, boards: j.boards, board_id: acc.settings?.board_id ?? j.boards?.[0]?.id ?? null }, updated_at: new Date().toISOString() }).eq("id", acc.id);
     router.refresh();
   }
   async function retry(id: string) {
@@ -75,14 +61,6 @@ export default function SocialAccounts(props: { accounts: Account[]; publication
               {a?.status === "reconectar" && <div className="alert err small">{a.last_error || "La sesión venció."} Vuelve a conectar para seguir publicando.</div>}
               <p className="small">{INFO[p].what}</p>
               <p className="small muted">{INFO[p].limit}</p>
-              {p === "Pinterest" && a && (
-                <label className="f">Tablero
-                  <select className="i" value={a.settings?.board_id ?? ""} onChange={(e) => setBoard(a, e.target.value)}>
-                    {(a.settings?.boards ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                  <button type="button" className="btn line sm" style={{ width: "fit-content" }} onClick={() => reloadBoards(a)} disabled={busy === "Pinterest"}>Actualizar tableros</button>
-                </label>
-              )}
               {!props.configured[p] ? (
                 <span className="small muted">Pendiente de configurar en el servidor (ver la guía de despliegue).</span>
               ) : (

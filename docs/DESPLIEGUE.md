@@ -120,7 +120,6 @@ Cada red revisa tu aplicación antes de dejarla publicar para el público. **Emp
 | Instagram y Facebook | En developers.facebook.com, crea una app de tipo **Empresa** y agrega los productos **Instagram (API with Instagram Login)** y **Facebook Login for Business**. Pide los permisos `instagram_business_basic`, `instagram_business_content_publish`, `pages_show_list`, `pages_manage_posts` y `pages_read_engagement`. Después envía la **revisión de la app** (App Review) con un video de demostración, verifica tu negocio y pasa la app a modo **Live** | Solo funciona con las cuentas que agregues como testers de la app |
 | TikTok | En developers.tiktok.com, crea una app, agrega **Login Kit** y **Content Posting API** con **Direct Post** activado y pide `user.info.basic` y `video.publish`. Para publicar en público, envía la **auditoría de Content Posting API** | Solo cuentas en privado, visibilidad "solo yo" y hasta 5 usuarias al día |
 | YouTube | En console.cloud.google.com, crea un proyecto, activa **YouTube Data API v3** y configura la pantalla de consentimiento con el permiso `youtube.upload`. Envía la **verificación de la app** y el formulario **YouTube API Services Audit** | Los videos quedan privados y bloqueados |
-| Pinterest | En developers.pinterest.com, crea una app (necesitas una cuenta de empresa) y pide el **acceso estándar** con un video que muestre la conexión y la creación de un pin | No se pueden crear pines |
 
 ### Direcciones de retorno (redirect URIs)
 
@@ -130,12 +129,11 @@ Registra exactamente estas direcciones en cada app, con tu dominio:
 - `https://TU-DOMINIO/api/social/facebook/callback`
 - `https://TU-DOMINIO/api/social/tiktok/callback`
 - `https://TU-DOMINIO/api/social/youtube/callback`
-- `https://TU-DOMINIO/api/social/pinterest/callback`
 
 ### Variables
 
 - **Genera la llave de cifrado** una sola vez: `openssl rand -base64 32`. Ponla como `TOKEN_ENC_KEY` en **Vercel y Railway, con el mismo valor**. Si la pierdes o la cambias, todas las usuarias tendrán que volver a conectar sus redes.
-- **En Vercel y en Railway:** `NEXT_PUBLIC_SITE_URL` (tu dominio con `https://`), `TOKEN_ENC_KEY`, y las llaves de cada red (`META_APP_ID`/`META_APP_SECRET`, `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `PINTEREST_APP_ID`/`PINTEREST_APP_SECRET`).
+- **En Vercel y en Railway:** `NEXT_PUBLIC_SITE_URL` (tu dominio con `https://`), `TOKEN_ENC_KEY`, y las llaves de cada red (`META_APP_ID`/`META_APP_SECRET`, `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`).
 - **Si falta alguna red:** su tarjeta en Redes dice "Pendiente de configurar en el servidor" y no se puede conectar.
 
 ### Cómo se publica

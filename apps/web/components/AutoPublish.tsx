@@ -142,9 +142,6 @@ export default function AutoPublish(props: {
           )}
         </div>
       )}
-      {props.post.platforms.includes("Pinterest") && (
-        <label className="f">Enlace del pin (opcional)<input className="i" type="url" placeholder="https://" value={v.platform_options.pinterest?.link ?? ""} onChange={(e) => onChange({ ...v, platform_options: { ...v.platform_options, pinterest: { link: e.target.value } } })} /></label>
-      )}
       {scheduled ? (
         <label className="check">
           <input type="checkbox" checked={v.consent} onChange={(e) => onChange({ ...v, consent: e.target.checked, reauth: e.target.checked ? true : v.reauth })} />

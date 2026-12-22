@@ -126,24 +126,6 @@ describe("YouTube", () => {
   });
 });
 
-describe("Pinterest", () => {
-  it("needs a board", async () => {
-    await expect(ADAPTERS.Pinterest(ctx({ post: { ...ctx().post, format: "post" }, media: { images: [{ url: "https://img" }] } }))).rejects.toThrow(/tablero/);
-  });
-  it("carousel pin uses multiple_image_urls with at most 5 images", async () => {
-    const fetchFn = vi.fn().mockResolvedValueOnce(json({ id: "PIN1" }));
-    const imgs = Array.from({ length: 7 }, (_, i) => ({ url: `https://i/${i}` }));
-    const r = await ADAPTERS.Pinterest(ctx({ fetchFn, settings: { board_id: "B1" }, post: { ...ctx().post, format: "carrusel" }, media: { images: imgs } }));
-    const body = JSON.parse((fetchFn.mock.calls[0] as any)[1].body);
-    expect(body.media_source.source_type).toBe("multiple_image_urls");
-    expect(body.media_source.items).toHaveLength(5);
-    expect(r.note).toMatch(/5/);
-  });
-  it("trial access error explains Standard access", async () => {
-    const fetchFn = vi.fn().mockResolvedValueOnce(json({ code: 29, message: "Apps with Trial access may not create Pins in production" }, 403));
-    await expect(ADAPTERS.Pinterest(ctx({ fetchFn, settings: { board_id: "B1" }, post: { ...ctx().post, format: "post" }, media: { images: [{ url: "https://img" }] } }))).rejects.toThrow(/estándar/);
-  });
-});
 
 it("errors never leak the access token", async () => {
   const fetchFn = vi.fn().mockResolvedValueOnce(json({ error: { message: "bad token TOKEN here" } }, 400));

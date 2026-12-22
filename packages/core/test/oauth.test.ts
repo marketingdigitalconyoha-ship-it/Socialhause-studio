@@ -7,7 +7,6 @@ const env = {
   INSTAGRAM_APP_ID: "ig-id", INSTAGRAM_APP_SECRET: "ig-secret",
   TIKTOK_CLIENT_KEY: "tt-key", TIKTOK_CLIENT_SECRET: "tt-secret",
   GOOGLE_CLIENT_ID: "g-id", GOOGLE_CLIENT_SECRET: "g-secret",
-  PINTEREST_APP_ID: "pin-id", PINTEREST_APP_SECRET: "pin-secret",
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
 const secret = "s".repeat(32);
@@ -72,15 +71,6 @@ describe("exchangeCode", () => {
   it("YouTube needs a channel", async () => {
     const fetchFn = vi.fn().mockResolvedValueOnce(json({ access_token: "at", refresh_token: "rt", expires_in: 3600 })).mockResolvedValueOnce(json({ items: [] }));
     await expect(exchangeCode("YouTube", "CODE", env, fetchFn as any)).rejects.toThrow(/canal/);
-  });
-  it("Pinterest uses basic auth and keeps the first board as default", async () => {
-    const fetchFn = vi.fn()
-      .mockResolvedValueOnce(json({ access_token: "at", refresh_token: "rt", expires_in: 2592000 }))
-      .mockResolvedValueOnce(json({ username: "mimarca", profile_image: "https://x/i.jpg" }))
-      .mockResolvedValueOnce(json({ items: [{ id: "b1", name: "Ideas" }, { id: "b2", name: "Productos" }] }));
-    const r = await exchangeCode("Pinterest", "CODE", env, fetchFn as any);
-    expect((fetchFn.mock.calls[0] as any)[1].headers.Authorization).toBe(`Basic ${Buffer.from("pin-id:pin-secret").toString("base64")}`);
-    expect(r.settings).toMatchObject({ board_id: "b1", boards: [{ id: "b1", name: "Ideas" }, { id: "b2", name: "Productos" }] });
   });
   it("turns a provider error into a readable message", async () => {
     const fetchFn = vi.fn().mockResolvedValueOnce(json({ error: "invalid_grant" }, 400));

@@ -8,7 +8,7 @@ import { ADAPTERS, PublishError } from "./social";
 import type { PubDeps, PostRow } from "./publisher";
 import { supabaseStorage } from "./storage";
 
-const URL_PLATFORMS = ["Instagram", "Facebook", "Pinterest"];
+const URL_PLATFORMS = ["Instagram", "Facebook"];
 const must = <T>(r: { data: T | null; error: any }): T => {
   if (r.error) throw new Error(r.error.message);
   return r.data as T;

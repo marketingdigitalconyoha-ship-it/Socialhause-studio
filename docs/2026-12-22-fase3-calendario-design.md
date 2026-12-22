@@ -9,7 +9,7 @@ Todo lo que la creadora produce en las fases 1 y 2 llega a un solo calendario: v
 ## 2. Metas
 
 1. **Vistas semanal y mensual**, con filtros por red y por estado.
-2. **Publicaciones** con título, una o varias redes (Instagram, TikTok, Facebook, YouTube, Pinterest), formato (reel, short, carrusel, historia, post, live), estado, fecha y hora, caption, hashtags, notas y contenido vinculado (video de la fase 1, carrusel o pieza de campaña).
+2. **Publicaciones** con título, una o varias redes (Instagram, TikTok, Facebook, YouTube), formato (reel, short, carrusel, historia, post, live), estado, fecha y hora, caption, hashtags, notas y contenido vinculado (video de la fase 1, carrusel o pieza de campaña).
 3. **Seis estados** con reglas:
 
    | Estado | Valor |
@@ -71,4 +71,3 @@ Publicar en redes ni conectar cuentas (fase 4), y estadísticas (fase 5).
 | TikTok | 13:00 y 20:00 |
 | Facebook | 12:00 y 18:00 |
 | YouTube | 17:00 |
-| Pinterest | 21:00 |

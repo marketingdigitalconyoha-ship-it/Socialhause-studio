@@ -1,5 +1,7 @@
 # SOCIALHAUS STUDIO — Fase 4: conexión de redes y publicación automática
 
+> **Actualización (22 de diciembre de 2026):** Pinterest se retiró de la plataforma a pedido de la dueña. Las redes soportadas son Instagram, Facebook, TikTok y YouTube.
+
 Fecha: 22 de diciembre de 2026 · Construida a pedido directo de la dueña ("Inicia fase 4"). Las decisiones son de quien construye. Las restricciones de cada red se verificaron en su documentación oficial el 22 de diciembre de 2026.
 
 ## 1. Intención
@@ -25,14 +27,12 @@ Cada usuaria conecta sus propias cuentas con el inicio de sesión oficial de cad
 | Facebook | Inicio de sesión de Facebook, página de Facebook | Reel y short (video reel), post (foto), carrusel (publicación con varias fotos), historia | Igual: revisión de la app de Meta |
 | TikTok | Inicio de sesión de TikTok | Reel y short (video, publicación directa) | Sin auditoría: solo cuentas privadas, visibilidad "solo yo" y hasta 5 usuarias al día |
 | YouTube | Inicio de sesión de Google | Reel y short (video subido como Short) | Sin auditoría: los videos quedan privados y bloqueados |
-| Pinterest | Inicio de sesión de Pinterest (cuenta de empresa) | Post (pin de imagen) y carrusel (pin con varias imágenes) | Con acceso de prueba no se crean pines; hace falta el acceso estándar |
 
 Los **lives nunca** se publican solos.
 
 Formatos que no se publican solos en esta fase:
 
 - fotos en TikTok: exigirían verificar un dominio propio para los archivos
-- video en Pinterest
 
 Esas combinaciones aparecen como "Publicar a mano".
 
@@ -49,7 +49,7 @@ Antes de autorizar una publicación en TikTok, la usuaria elige en la pantalla d
   - el editor genera los PNG en el navegador con "Preparar para publicar" y los guarda en la nube
   - si el carrusel cambia después, se pide prepararlo de nuevo
 - **Imagen o video suelto:** se sube en la publicación, al bucket privado `post-media`.
-- **Acceso de las redes a los archivos:** Instagram, Facebook y Pinterest los descargan desde un enlace firmado que expira en 1 hora. TikTok y YouTube los reciben subidos directamente desde el procesador.
+- **Acceso de las redes a los archivos:** Instagram y Facebook los descargan desde un enlace firmado que expira en 1 hora. TikTok y YouTube los reciben subidos directamente desde el procesador.
 
 ## 5. Flujo de publicación (procesador)
 
@@ -70,8 +70,7 @@ Antes de autorizar una publicación en TikTok, la usuaria elige en la pantalla d
 
 - **Redes:**
   - una tarjeta por red con conectar o desconectar, la cuenta conectada, su estado y la restricción vigente
-  - en Pinterest, elegir el tablero
-  - el historial de publicaciones con enlace y errores
+    - el historial de publicaciones con enlace y errores
 - **Publicación (en el calendario):**
   - estado por red: lista, falta conectar, formato no admitido o falta el medio
   - subir medio
@@ -93,4 +92,3 @@ Estadísticas (fase 5), respuestas a comentarios y mensajes, y varias cuentas de
 - `INSTAGRAM_APP_ID` y `INSTAGRAM_APP_SECRET`
 - `TIKTOK_CLIENT_KEY` y `TIKTOK_CLIENT_SECRET`
 - `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`
-- `PINTEREST_APP_ID` y `PINTEREST_APP_SECRET`

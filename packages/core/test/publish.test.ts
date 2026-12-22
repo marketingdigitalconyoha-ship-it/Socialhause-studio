@@ -7,10 +7,10 @@ const post = (over: object = {}) => ({ title: "3 hábitos", platforms: ["Instagr
 const acc = (platform: string, status = "conectada") => ({ platform, status });
 
 describe("AUTO matrix", () => {
-  it("never auto-publishes lives; TikTok video only; Pinterest images only", () => {
+  it("never auto-publishes lives; TikTok video only; no Pinterest", () => {
     for (const p of Object.keys(AUTO)) expect((AUTO as any)[p]).not.toContain("live");
     expect(AUTO.TikTok).toEqual(["reel", "short"]);
-    expect(AUTO.Pinterest).toEqual(["post", "carrusel"]);
+    expect(Object.keys(AUTO)).toEqual(["Instagram", "Facebook", "TikTok", "YouTube"]);
   });
 });
 
@@ -40,11 +40,6 @@ describe("adaptCaption", () => {
     expect(r.title!.length).toBeLessThanOrEqual(100);
     expect(r.text).toContain("#Shorts");
     expect(r.tags).toEqual(["ugc", "marca"]);
-  });
-  it("Pinterest: title ≤100 and description ≤800", () => {
-    const r = adaptCaption(post({ caption: "y".repeat(2000) }), "Pinterest");
-    expect(r.title!.length).toBeLessThanOrEqual(100);
-    expect(r.text.length).toBeLessThanOrEqual(800);
   });
   it("TikTok title ≤2200", () => expect(adaptCaption(post({ caption: "z".repeat(5000) }), "TikTok").text.length).toBeLessThanOrEqual(2200));
 });

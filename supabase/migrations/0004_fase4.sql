@@ -4,7 +4,7 @@
 create table public.social_accounts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
-  platform text not null check (platform in ('Instagram', 'TikTok', 'Facebook', 'YouTube', 'Pinterest')),
+  platform text not null check (platform in ('Instagram', 'TikTok', 'Facebook', 'YouTube')),
   external_id text not null,
   name text not null default '',
   handle text not null default '',
@@ -51,9 +51,7 @@ begin
   values (uid, p_platform, p_external_id, coalesce(p_name, ''), coalesce(p_handle, ''), p_avatar, coalesce(p_settings, '{}'), 'conectada', coalesce(p_scopes, ''), p_expires, null, now(), now())
   on conflict (user_id, platform) do update set
     external_id = excluded.external_id, name = excluded.name, handle = excluded.handle, avatar_url = excluded.avatar_url,
-    settings = social_accounts.settings || excluded.settings
-      || case when social_accounts.settings ? 'board_id' then jsonb_build_object('board_id', social_accounts.settings->'board_id') else '{}'::jsonb end,
-    status = 'conectada', scopes = excluded.scopes,
+    settings = social_accounts.settings || excluded.settings, status = 'conectada', scopes = excluded.scopes,
     expires_at = excluded.expires_at, last_error = null, connected_at = now(), updated_at = now()
   returning id into acc;
   insert into social_tokens (account_id, access_token, refresh_token, updated_at) values (acc, p_access, p_refresh, now())

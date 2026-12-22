@@ -6,7 +6,6 @@ export const AUTO: Record<Platform, Format[]> = {
   Facebook: ["reel", "short", "carrusel", "historia", "post"],
   TikTok: ["reel", "short"],
   YouTube: ["reel", "short"],
-  Pinterest: ["post", "carrusel"],
 };
 const VIDEO_FORMATS = ["reel", "short"];
 
@@ -35,7 +34,6 @@ export function readiness(post: { platforms: string[]; format: string }, ctx: Re
     if (post.format === "carrusel" && ctx.media.images < 2) return fail("Un carrusel necesita de 2 a 10 imágenes: prepara el carrusel para publicar.");
     if (post.format === "carrusel" && ctx.media.images > 10) return fail("Un carrusel admite hasta 10 imágenes.");
     if ((post.format === "post" || post.format === "historia") && !ctx.media.video && ctx.media.images < 1) return fail("Falta la imagen o el video de esta publicación.");
-    if (post.format === "post" && platform === "Pinterest" && ctx.media.images < 1) return fail("Pinterest necesita una imagen.");
     return { platform, ok: true, reason: null };
   });
 }
@@ -61,8 +59,6 @@ export function adaptCaption(post: { title: string; caption: string; hashtags: s
       const desc = join(post.caption, [...tags.slice(0, 10), "#Shorts"], 5000);
       return { title: clip(post.title.replace(/[<>]/g, ""), 100), text: desc, tags: tags.map((t) => t.slice(1)).slice(0, 15) };
     }
-    case "Pinterest":
-      return { title: clip(post.title, 100), text: join(post.caption, tags.slice(0, 5), 800) };
     default:
       return { text: post.caption };
   }

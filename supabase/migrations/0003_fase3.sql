@@ -3,7 +3,7 @@
 create table public.calendar_settings (
   user_id uuid primary key default auth.uid() references public.profiles (id) on delete cascade,
   timezone text not null default 'America/Santo_Domingo',
-  slots jsonb not null default '{"Instagram":["12:00","19:00"],"TikTok":["13:00","20:00"],"Facebook":["12:00","18:00"],"YouTube":["17:00"],"Pinterest":["21:00"]}'
+  slots jsonb not null default '{"Instagram":["12:00","19:00"],"TikTok":["13:00","20:00"],"Facebook":["12:00","18:00"],"YouTube":["17:00"]}'
     check (jsonb_typeof(slots) = 'object' and pg_column_size(slots) < 4000),
   max_per_day int not null default 2 check (max_per_day between 1 and 10),
   updated_at timestamptz not null default now()
@@ -13,7 +13,7 @@ create table public.posts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   title text not null check (length(title) between 1 and 200),
-  platforms text[] not null check (cardinality(platforms) between 1 and 5 and platforms <@ array['Instagram', 'TikTok', 'Facebook', 'YouTube', 'Pinterest']),
+  platforms text[] not null check (cardinality(platforms) between 1 and 4 and platforms <@ array['Instagram', 'TikTok', 'Facebook', 'YouTube']),
   format text not null check (format in ('reel', 'short', 'carrusel', 'historia', 'post', 'live')),
   status text not null default 'borrador' check (status in ('borrador', 'en_edicion', 'pendiente_aprobacion', 'aprobada', 'programada', 'publicada')),
   type text check (type is null or type in ('educativo', 'conexion', 'venta')),

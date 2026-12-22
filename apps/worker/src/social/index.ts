@@ -72,9 +72,6 @@ async function api(c: PublishCtx, platform: string, url: string, init?: RequestI
   if (errCode === "unaudited_client_can_only_post_to_private_accounts") {
     throw new PublishError("TikTok solo permite publicar en cuentas privadas hasta que la app pase su auditoría. Pon tu cuenta en privado o espera la aprobación.", "permanent");
   }
-  if (j.code === 29 || /Trial access/i.test(raw)) {
-    throw new PublishError("Pinterest no permite crear pines con el acceso de prueba. Solicita el acceso estándar de la app.", "permanent");
-  }
   throw new PublishError(`${platform} rechazó la publicación${raw ? `: ${raw}` : "."}`, "permanent");
 }
 const form = (o: Record<string, string>) => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
@@ -267,30 +264,9 @@ async function youtube(c: PublishCtx): Promise<PublishResult> {
   return { externalId: String(video.id), permalink: `https://youtube.com/shorts/${video.id}`, note };
 }
 
-// ───────────── Pinterest ─────────────
-async function pinterest(c: PublishCtx): Promise<PublishResult> {
-  const board = c.settings?.board_id;
-  if (!board) throw new PublishError("Elige un tablero de Pinterest en Redes.", "permanent");
-  const cap = adaptCaption(c.post, "Pinterest");
-  const imgs = c.media.images;
-  if (!imgs.length) throw new PublishError("Pinterest necesita una imagen.", "permanent");
-  const carousel = c.post.format === "carrusel" && imgs.length > 1;
-  const items = imgs.slice(0, 5);
-  const media_source = carousel ? { source_type: "multiple_image_urls", items: items.map((i) => ({ url: i.url })) } : { source_type: "image_url", url: imgs[0].url };
-  const link = typeof c.post.platform_options?.pinterest?.link === "string" && /^https:\/\//.test(c.post.platform_options.pinterest.link) ? c.post.platform_options.pinterest.link : undefined;
-  const pin = await api(c, "Pinterest", "https://api.pinterest.com/v5/pins", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${c.accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ board_id: board, title: cap.title, description: cap.text, ...(link ? { link } : {}), media_source }),
-  }, { commit: true });
-  const note = carousel && imgs.length > 5 ? "Pinterest admite hasta 5 imágenes por pin: se publicaron las primeras 5." : null;
-  return { externalId: String(pin.id), permalink: `https://www.pinterest.com/pin/${pin.id}/`, note };
-}
-
 export const ADAPTERS: Record<Platform, (c: PublishCtx) => Promise<PublishResult>> = {
   Instagram: instagram,
   Facebook: facebook,
   TikTok: tiktok,
   YouTube: youtube,
-  Pinterest: pinterest,
 };

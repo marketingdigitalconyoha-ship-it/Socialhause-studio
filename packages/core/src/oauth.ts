@@ -13,8 +13,6 @@ export interface OAuthEnv {
   TIKTOK_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  PINTEREST_APP_ID?: string;
-  PINTEREST_APP_SECRET?: string;
   META_GRAPH_VERSION?: string;
 }
 
@@ -30,8 +28,6 @@ export function envFromProcess(): OAuthEnv {
     TIKTOK_CLIENT_SECRET: e.TIKTOK_CLIENT_SECRET,
     GOOGLE_CLIENT_ID: e.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: e.GOOGLE_CLIENT_SECRET,
-    PINTEREST_APP_ID: e.PINTEREST_APP_ID,
-    PINTEREST_APP_SECRET: e.PINTEREST_APP_SECRET,
     META_GRAPH_VERSION: e.META_GRAPH_VERSION,
   };
 }
@@ -47,7 +43,6 @@ export const PROVIDERS: Record<Platform, { scopes: string[]; configured: (env: O
     scopes: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
     configured: (e) => !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
   },
-  Pinterest: { scopes: ["boards:read", "boards:write", "pins:read", "pins:write", "user_accounts:read"], configured: (e) => !!(e.PINTEREST_APP_ID && e.PINTEREST_APP_SECRET) },
 };
 
 // ───────────── state (CSRF) ─────────────
@@ -102,8 +97,6 @@ export function authorizeUrl(p: Platform, state: string, env: OAuthEnv): string 
         include_granted_scopes: "true",
         state,
       });
-    case "Pinterest":
-      return q("https://www.pinterest.com/oauth/", { client_id: env.PINTEREST_APP_ID!, redirect_uri: redirect, response_type: "code", scope: scope.join(","), state });
   }
 }
 
@@ -209,29 +202,6 @@ export async function exchangeCode(p: Platform, code: string, env: OAuthEnv, fet
         settings: {},
       };
     }
-    case "Pinterest": {
-      const basic = `Basic ${Buffer.from(`${env.PINTEREST_APP_ID}:${env.PINTEREST_APP_SECRET}`).toString("base64")}`;
-      const t = await call(fetchFn, "https://api.pinterest.com/v5/oauth/token", {
-        method: "POST",
-        headers: { Authorization: basic, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirect }).toString(),
-      });
-      const auth = { headers: { Authorization: `Bearer ${t.access_token}` } };
-      const me = await call(fetchFn, "https://api.pinterest.com/v5/user_account", auth);
-      const boards = await call(fetchFn, "https://api.pinterest.com/v5/boards?page_size=100", auth);
-      const list = (boards.items ?? []).map((b: any) => ({ id: String(b.id), name: b.name }));
-      return {
-        externalId: String(me.username),
-        name: me.business_name || me.username || "",
-        handle: me.username ? `@${me.username}` : "",
-        avatar: me.profile_image ?? null,
-        accessToken: t.access_token,
-        refreshToken: t.refresh_token ?? null,
-        expiresAt: exp(t.expires_in, now),
-        scopes: PROVIDERS.Pinterest.scopes.join(","),
-        settings: { boards: list, board_id: list[0]?.id ?? null },
-      };
-    }
   }
 }
 
@@ -259,16 +229,6 @@ export async function refreshTokens(
       if (!t.refreshToken) throw new OAuthError("Vuelve a conectar YouTube.", true);
       const r = await call(fetchFn, "https://oauth2.googleapis.com/token", form({ client_id: env.GOOGLE_CLIENT_ID!, client_secret: env.GOOGLE_CLIENT_SECRET!, grant_type: "refresh_token", refresh_token: t.refreshToken }));
       return { accessToken: r.access_token, refreshToken: t.refreshToken, expiresAt: exp(r.expires_in, now) };
-    }
-    case "Pinterest": {
-      if (!t.refreshToken) throw new OAuthError("Vuelve a conectar Pinterest.", true);
-      const basic = `Basic ${Buffer.from(`${env.PINTEREST_APP_ID}:${env.PINTEREST_APP_SECRET}`).toString("base64")}`;
-      const r = await call(fetchFn, "https://api.pinterest.com/v5/oauth/token", {
-        method: "POST",
-        headers: { Authorization: basic, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.refreshToken }).toString(),
-      });
-      return { accessToken: r.access_token, refreshToken: r.refresh_token ?? t.refreshToken, expiresAt: exp(r.expires_in, now) };
     }
   }
 }

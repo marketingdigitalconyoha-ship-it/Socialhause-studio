@@ -10,7 +10,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   programada: "Programada",
   publicada: "Publicada",
 };
-export const PLATFORMS = ["Instagram", "TikTok", "Facebook", "YouTube", "Pinterest"] as const;
+export const PLATFORMS = ["Instagram", "TikTok", "Facebook", "YouTube"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export const FORMATS = ["reel", "short", "carrusel", "historia", "post", "live"] as const;
 export type Format = (typeof FORMATS)[number];
@@ -21,7 +21,6 @@ export const DEFAULT_SLOTS: Record<Platform, string[]> = {
   TikTok: ["13:00", "20:00"],
   Facebook: ["12:00", "18:00"],
   YouTube: ["17:00"],
-  Pinterest: ["21:00"],
 };
 export const DEFAULT_MAX_PER_DAY = 2;
 
@@ -32,11 +31,11 @@ export function slotsFor(slots: Record<string, string[]>, platform: string): str
 }
 
 const SUPPORTS: Record<Format, Platform[]> = {
-  reel: ["Instagram", "TikTok", "Facebook", "YouTube", "Pinterest"],
+  reel: ["Instagram", "TikTok", "Facebook", "YouTube"],
   short: ["Instagram", "TikTok", "Facebook", "YouTube"],
-  carrusel: ["Instagram", "TikTok", "Facebook", "Pinterest"],
+  carrusel: ["Instagram", "TikTok", "Facebook"],
   historia: ["Instagram", "Facebook"],
-  post: ["Instagram", "TikTok", "Facebook", "Pinterest"],
+  post: ["Instagram", "TikTok", "Facebook"],
   live: ["Instagram", "TikTok", "Facebook", "YouTube"],
 };
 
