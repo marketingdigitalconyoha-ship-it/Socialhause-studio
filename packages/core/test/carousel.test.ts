@@ -25,6 +25,17 @@ describe("validateCarousel", () => {
   });
 });
 
+describe("carousel testimonials", () => {
+  it("flags a carousel that contains an invented quote", () => {
+    const d = draft(["portada", "contenido", "contenido", "consejo", "cta"]);
+    d.slides[2].body = '"Este programa me cambió la vida" — Mariana, clienta';
+    const r = validateCarousel(d);
+    expect(r.ok && r.value.needs_real_testimonial).toBe(true);
+    const clean = validateCarousel(draft(["portada", "contenido", "contenido", "consejo", "cta"]));
+    expect(clean.ok && clean.value.needs_real_testimonial).toBe(false);
+  });
+});
+
 describe("styles and prompt", () => {
   it("defines the 7 styles", () => {
     expect(CAROUSEL_STYLES.map((s) => s.label)).toEqual(["Minimalista", "Editorial", "Beauty aesthetic", "Luxury", "Educativo", "Motivacional", "Comercial"]);

@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
-import { serviceClient, supabaseDb, supabaseStorage } from "./storage";
+import { serviceClient, supabaseDb, supabaseStorage, supabaseCampaignDeps } from "./storage";
+import { generateCampaignJob } from "./campaign-job";
 import { processProject, renderOne, type Deps, type JobRow } from "./pipeline";
 import { transcribe } from "./ai/transcribe";
 import { planEdits } from "./ai/planner";
@@ -16,6 +17,7 @@ async function main() {
     workDir: process.env.WORK_DIR || tmpdir(),
     fontsDir: process.env.FONTS_DIR,
   };
+  const campaignDeps = supabaseCampaignDeps(sb);
   console.log("SOCIALHAUS worker listo");
   let stop = false;
   process.on("SIGTERM", () => (stop = true));
@@ -28,7 +30,8 @@ async function main() {
       continue;
     }
     console.log(`job ${job.id} ${job.kind}`);
-    if (job.kind === "render_output") await renderOne(job, deps);
+    if (job.kind === "generate_campaign") await generateCampaignJob(job as any, campaignDeps);
+    else if (job.kind === "render_output") await renderOne(job, deps);
     else await processProject(job, deps);
   }
 }

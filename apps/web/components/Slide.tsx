@@ -1,5 +1,6 @@
-import { forwardRef } from "react";
-import { fitFontSize } from "@/lib/slide-fit";
+"use client";
+import { forwardRef, useLayoutEffect, useRef } from "react";
+import { fitFontSize, shrinkToFit } from "@/lib/slide-fit";
 
 export const SLIDE_W = 1080;
 export const SLIDE_H = 1350;
@@ -27,10 +28,26 @@ export interface SlideData {
 const ff = (f: string) => `"${f}", "Inter", system-ui, sans-serif`;
 
 /** One carousel slide drawn at its real export size (1080×1350). Scale it with CSS for previews. */
-const Slide = forwardRef<HTMLDivElement, { slide: SlideData; theme: Theme; index: number; total: number; imageUrl?: string | null }>(function Slide(
-  { slide, theme, index, total, imageUrl },
+const Slide = forwardRef<HTMLDivElement, { slide: SlideData; theme: Theme; index: number; total: number; imageUrl?: string | null; onFit?: (fits: boolean) => void }>(function Slide(
+  { slide, theme, index, total, imageUrl, onFit },
   ref,
 ) {
+  const box = useRef<HTMLDivElement>(null);
+  // shrink all text until it fits the slide (measured, not guessed)
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const run = () => {
+      const r = shrinkToFit((sc) => {
+        el.style.setProperty("--fit", String(sc));
+        return el.scrollHeight;
+      }, el.clientHeight + 1);
+      el.style.setProperty("--fit", String(r.scale));
+      onFit?.(r.fits);
+    };
+    run();
+    document.fonts?.ready.then(run).catch(() => {});
+  }, [slide, theme, imageUrl]);
   const cover = slide.kind === "portada";
   const cta = slide.kind === "cta";
   const bgImage = slide.imageMode === "fondo" && imageUrl;
@@ -72,16 +89,19 @@ const Slide = forwardRef<HTMLDivElement, { slide: SlideData; theme: Theme; index
         </div>
       )}
       <div
+        ref={box}
         style={{
           position: "relative",
           flex: 1,
+          minHeight: 0,
+          overflow: "hidden",
           display: "flex",
           flexDirection: "column",
           justifyContent: cover || cta || bgImage ? "center" : topImage ? "flex-start" : "center",
           alignItems: centered ? "center" : "flex-start",
           textAlign: centered ? "center" : "left",
           padding: topImage ? "56px 96px 150px" : "120px 96px 170px",
-          gap: 36,
+          gap: "calc(36px * var(--fit, 1))",
         }}
       >
         {!cover && !cta && (
@@ -90,15 +110,15 @@ const Slide = forwardRef<HTMLDivElement, { slide: SlideData; theme: Theme; index
           </div>
         )}
         {cover && <div style={{ width: 120, height: 10, borderRadius: 10, background: theme.accent }} />}
-        <div style={{ fontFamily: ff(theme.titleFont), fontSize: titleSize, lineHeight: 1.04, fontWeight: 700, maxWidth: 900, overflowWrap: "break-word" }}>{slide.title}</div>
+        <div style={{ fontFamily: ff(theme.titleFont), fontSize: `calc(${titleSize}px * var(--fit, 1))`, lineHeight: 1.04, fontWeight: 700, maxWidth: 900, overflowWrap: "anywhere" }}>{slide.title}</div>
         {slide.body && (
-          <div style={{ fontSize: bodySize, lineHeight: 1.35, maxWidth: 860, opacity: 0.92, whiteSpace: "pre-wrap" }}>{slide.body}</div>
+          <div style={{ fontSize: `calc(${bodySize}px * var(--fit, 1))`, lineHeight: 1.35, maxWidth: 860, opacity: 0.92, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{slide.body}</div>
         )}
         {!!slide.bullets.length && (
           <div style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 880, alignItems: "flex-start", textAlign: "left" }}>
             {slide.bullets.map((b, i) => (
-              <div key={i} style={{ display: "flex", gap: 22, fontSize: bodySize, lineHeight: 1.3 }}>
-                <span style={{ flex: "none", width: 18, height: 18, borderRadius: 9, background: theme.accent, marginTop: bodySize * 0.4 }} />
+              <div key={i} style={{ display: "flex", gap: 22, fontSize: `calc(${bodySize}px * var(--fit, 1))`, lineHeight: 1.3, overflowWrap: "anywhere" }}>
+                <span style={{ flex: "none", width: 18, height: 18, borderRadius: 9, background: theme.accent, marginTop: `calc(${bodySize * 0.4}px * var(--fit, 1))` }} />
                 <span>{b}</span>
               </div>
             ))}

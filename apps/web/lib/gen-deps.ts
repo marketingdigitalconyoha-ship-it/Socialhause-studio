@@ -31,7 +31,12 @@ export async function userGenDeps(): Promise<GenDeps | null> {
     },
     ai: (o) => {
       if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY en el servidor.");
-      return callClaudeJson({ ...o, apiKey, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5" });
+      return callClaudeJson({ ...o, apiKey, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5", timeoutMs: 50000 });
+    },
+    requestCampaign: async (productId, goal, days) => {
+      const { data, error } = await sb.rpc("request_campaign", { product: productId, goal, days });
+      if (error) throw new Error(error.message);
+      return data as string;
     },
     save: async (kind, row) => {
       const table = kind === "carousel" ? "carousels" : "campaigns";

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { GOALS, PIECE_TYPES, type CampaignDraft, type Piece } from "@sh/core/web";
 
@@ -15,9 +16,34 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-export default function CampaignView({ campaign }: { campaign: { id: string; name: string; goal: keyof typeof GOALS; days: number; plan: CampaignDraft; product_id: string; products: { name: string } | null } }) {
-  const plan = campaign.plan;
+type Campaign = { id: string; name: string; goal: keyof typeof GOALS; days: number; plan: CampaignDraft; status: string; error: string | null; product_id: string; products: { name: string } | null };
+
+export default function CampaignView({ campaign }: { campaign: Campaign }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<string>("todas");
+  useEffect(() => {
+    if (campaign.status !== "generando") return;
+    const t = setInterval(() => router.refresh(), 4000);
+    return () => clearInterval(t);
+  }, [campaign.status]);
+  const back = <Link href={`/productos/${campaign.product_id}`} className="small muted">← {campaign.products?.name ?? "Producto"}</Link>;
+  if (campaign.status !== "listo") {
+    return (
+      <>
+        <div className="head"><div>{back}<h1 style={{ marginTop: 8 }}>{campaign.name}</h1></div></div>
+        {campaign.status === "generando" ? (
+          <div className="card progress" aria-live="polite">
+            <b>La IA está escribiendo tu campaña</b>
+            <div className="bar"><i style={{ width: "60%" }} /></div>
+            <span className="small muted">Suele tardar de 1 a 4 minutos. Puedes salir de esta página: la campaña aparecerá aquí y en el producto.</span>
+          </div>
+        ) : (
+          <div className="alert err">{campaign.error || "No pudimos crear la campaña."} Vuelve al producto para intentarlo de nuevo.</div>
+        )}
+      </>
+    );
+  }
+  const plan = campaign.plan;
   const pieces = plan.pieces.filter((p) => filter === "todas" || p.type === filter);
   const byDay = new Map<number, Piece[]>();
   pieces.forEach((p) => byDay.set(p.day, [...(byDay.get(p.day) ?? []), p]));
@@ -28,7 +54,7 @@ export default function CampaignView({ campaign }: { campaign: { id: string; nam
     <>
       <div className="head">
         <div>
-          <Link href={`/productos/${campaign.product_id}`} className="small muted">← {campaign.products?.name ?? "Producto"}</Link>
+          {back}
           <h1 style={{ marginTop: 8 }}>{campaign.name}</h1>
           <p>{GOALS[campaign.goal]} · {campaign.days} días · {total} piezas · {plan.emails.length} correos</p>
         </div>
@@ -98,6 +124,7 @@ export default function CampaignView({ campaign }: { campaign: { id: string; nam
             {plan.emails.map((e, i) => (
               <details className="piece" key={i}>
                 <summary style={{ cursor: "pointer" }}><b>Día {e.day}:</b> {e.subject}</summary>
+                {e.needs_real_testimonial && <div className="alert small" style={{ marginTop: 10 }}>Este correo cita a una clienta. Usa solo un testimonio real y con su permiso.</div>}
                 <pre style={{ marginTop: 10 }}>{e.body}</pre>
                 <div><Copy text={`Asunto: ${e.subject}\n\n${e.body}`} /></div>
               </details>

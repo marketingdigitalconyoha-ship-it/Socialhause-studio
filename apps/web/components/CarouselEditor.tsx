@@ -17,6 +17,7 @@ export interface CarouselRow {
   caption: string;
   hashtags: string[];
   status: string;
+  needs_real_testimonial?: boolean;
 }
 
 const KINDS: [SlideData["kind"], string][] = [["portada", "Portada"], ["contenido", "Contenido"], ["consejo", "Consejo"], ["cta", "Llamado a la acción"]];
@@ -31,6 +32,7 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [previewW, setPreviewW] = useState(420);
+  const [overflow, setOverflow] = useState<Record<string, boolean>>({});
   const stage = useRef<HTMLDivElement>(null);
   const exportRefs = useRef<(HTMLDivElement | null)[]>([]);
   const first = useRef(true);
@@ -165,6 +167,12 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
       </div>
       {(busy || msg) && <div className="alert" style={{ marginBottom: 16 }}>{busy || msg}</div>}
       {c.slides.length < 5 && <div className="alert" style={{ marginBottom: 16 }}>Recomendamos entre 5 y 10 diapositivas.</div>}
+      {c.needs_real_testimonial && <div className="alert" style={{ marginBottom: 16 }}>Este carrusel parece incluir un testimonio. Usa solo palabras reales de una clienta, con su permiso. Si no lo tienes, cambia o elimina ese texto antes de publicar.</div>}
+      {c.slides.some((sl) => overflow[sl.id]) && (
+        <div className="alert err" style={{ marginBottom: 16 }}>
+          Hay demasiado texto en la diapositiva {c.slides.findIndex((sl) => overflow[sl.id]) + 1}: no cabe completo ni con letra más pequeña. Acórtalo o divídelo en dos.
+        </div>
+      )}
 
       <div className="editor-grid">
         <div className="strip" aria-label="Diapositivas">
@@ -252,7 +260,7 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
       {/* full-size copies used only for export */}
       <div aria-hidden style={{ position: "fixed", left: -20000, top: 0, pointerEvents: "none" }}>
         {c.slides.map((sl, i) => (
-          <Slide key={sl.id} ref={(el) => { exportRefs.current[i] = el; }} slide={sl} theme={c.theme} index={i} total={c.slides.length} imageUrl={sl.image ? urls[sl.image] : null} />
+          <Slide key={sl.id} ref={(el) => { exportRefs.current[i] = el; }} slide={sl} theme={c.theme} index={i} total={c.slides.length} imageUrl={sl.image ? urls[sl.image] : null} onFit={(fits) => setOverflow((o) => (o[sl.id] === !fits ? o : { ...o, [sl.id]: !fits }))} />
         ))}
       </div>
     </>

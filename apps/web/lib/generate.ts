@@ -3,11 +3,9 @@ import {
   CAMPAIGN_DAYS,
   CAROUSEL_STYLES,
   GOALS,
-  campaignPrompt,
   carouselPrompt,
   productFacts,
   styleById,
-  validateCampaign,
   validateCarousel,
   type Check,
   type Goal,
@@ -32,6 +30,8 @@ export interface GenDeps {
   loadBrand(): Promise<Brand>;
   ai<T>(o: { system: string; user: string; validate: Check<T>; maxTokens?: number }): Promise<T>;
   save(kind: "carousel" | "campaign", row: Record<string, unknown>): Promise<string>;
+  /** Takes a credit and queues the campaign for the background worker; returns the campaign id. */
+  requestCampaign(productId: string, goal: Goal, days: number): Promise<string>;
 }
 
 export const MAX_TRANSCRIPT_WORDS = 6000;
@@ -67,7 +67,7 @@ export async function generateCarousel(d: GenDeps, r: CarouselRequest): Promise<
   let productId: string | null = null;
 
   if (r.source === "tema") {
-    text = (r.topic ?? "").trim().slice(0, 2000);
+    text = typeof r.topic === "string" ? r.topic.trim().slice(0, 2000) : "";
     if (!text) return fail(400, "Escribe el tema del carrusel.");
   } else if (r.source === "proyecto") {
     const p = r.projectId ? await d.loadProject(r.projectId) : null;
@@ -80,7 +80,7 @@ export async function generateCarousel(d: GenDeps, r: CarouselRequest): Promise<
   } else if (r.source === "producto" || r.source === "campana") {
     const p = r.productId ? await d.loadProduct(r.productId) : null;
     if (!p) return fail(404, "Producto no encontrado.");
-    text = productFacts(p) + (r.brief ? `\n\nENFOQUE DE ESTE CARRUSEL:\n${r.brief.slice(0, 1500)}` : "\n\nENFOQUE: carrusel de beneficios que lleve a la compra.");
+    text = productFacts(p) + (typeof r.brief === "string" && r.brief ? `\n\nENFOQUE DE ESTE CARRUSEL:\n${r.brief.slice(0, 1500)}` : "\n\nENFOQUE: carrusel de beneficios que lleve a la compra.");
     kind = "producto";
     productId = p.id;
   } else return fail(400, "Fuente no válida.");
@@ -91,7 +91,7 @@ export async function generateCarousel(d: GenDeps, r: CarouselRequest): Promise<
   let draft;
   try {
     const prompt = carouselPrompt({ source: { kind, text }, style: r.style as any, slides, brand });
-    draft = await d.ai({ ...prompt, validate: validateCarousel, maxTokens: 3000 });
+    draft = await d.ai({ ...prompt, validate: validateCarousel, maxTokens: 2500 });
   } catch (e) {
     return aiFail(e);
   }
@@ -107,6 +107,7 @@ export async function generateCarousel(d: GenDeps, r: CarouselRequest): Promise<
     theme,
     caption: draft.caption,
     hashtags: draft.hashtags,
+    needs_real_testimonial: draft.needs_real_testimonial,
   });
   return { status: 200, body: { id } };
 }
@@ -117,21 +118,16 @@ export interface CampaignRequest {
   days: (typeof CAMPAIGN_DAYS)[number];
 }
 
-export async function generateCampaign(d: GenDeps, r: CampaignRequest): Promise<Result> {
+export async function requestCampaign(d: GenDeps, r: CampaignRequest): Promise<Result> {
   if (!(r.goal in GOALS)) return fail(400, "Elige un objetivo.");
   if (!(CAMPAIGN_DAYS as readonly number[]).includes(Number(r.days))) return fail(400, "Elige 7, 14 o 30 días.");
-  const product = r.productId ? await d.loadProduct(r.productId) : null;
+  const product = r.productId ? await d.loadProduct(String(r.productId)) : null;
   if (!product) return fail(404, "Producto no encontrado.");
-  const brand = await d.loadBrand();
-  const blocked = await withCredit(d);
-  if (blocked) return blocked;
-  let plan;
   try {
-    const prompt = campaignPrompt({ product, goal: r.goal, days: r.days, brand });
-    plan = await d.ai({ ...prompt, validate: (x) => validateCampaign(x, r.days), maxTokens: r.days === 30 ? 12000 : 8000 });
-  } catch (e) {
-    return aiFail(e);
+    const id = await d.requestCampaign(product.id, r.goal, Number(r.days));
+    return { status: 200, body: { id } };
+  } catch (e: any) {
+    const m = e?.message || "";
+    return /límite/.test(m) ? fail(429, m) : /en proceso/.test(m) ? fail(409, m) : fail(500, "No pudimos empezar la campaña.");
   }
-  const id = await d.save("campaign", { product_id: product.id, name: `${GOALS[r.goal]} · ${product.name}`, goal: r.goal, days: r.days, plan });
-  return { status: 200, body: { id } };
 }

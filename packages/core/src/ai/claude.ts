@@ -16,6 +16,8 @@ export interface ClaudeJsonOpts<T> {
   model?: string;
   fetchFn?: typeof fetch;
   maxTokens?: number;
+  /** Per-attempt time limit. */
+  timeoutMs?: number;
 }
 
 export function extractJson(text: string): unknown {
@@ -28,11 +30,22 @@ export async function callClaudeJson<T>(o: ClaudeJsonOpts<T>): Promise<T> {
   const fetchFn = o.fetchFn ?? fetch;
   const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: o.user }];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetchFn("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": o.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: o.model ?? "claude-sonnet-4-5", max_tokens: o.maxTokens ?? 4000, system: o.system, messages }),
-    });
+    const ctrl = new AbortController();
+    const timer = o.timeoutMs ? setTimeout(() => ctrl.abort(), o.timeoutMs) : null;
+    let res: Response;
+    try {
+      res = await fetchFn("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": o.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: o.model ?? "claude-sonnet-4-5", max_tokens: o.maxTokens ?? 4000, system: o.system, messages }),
+        signal: ctrl.signal,
+      });
+    } catch {
+      if (attempt === 1) throw new AiError("La IA tardó demasiado en responder. Intenta de nuevo.");
+      continue;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (!res.ok) {
       if (attempt === 1) throw new AiError(res.status === 429 ? "La IA está saturada. Intenta en un minuto." : "La IA no respondió. Intenta de nuevo.");
       continue;
@@ -40,6 +53,10 @@ export async function callClaudeJson<T>(o: ClaudeJsonOpts<T>): Promise<T> {
     const j: any = await res.json();
     const text = (j.content ?? []).map((c: any) => c.text ?? "").join("");
     let reason: string;
+    if (j.stop_reason === "max_tokens") {
+      messages.push({ role: "assistant", content: text || "(vacío)" }, { role: "user", content: "Tu respuesta se cortó por ser demasiado larga. Repite el JSON completo pero más breve: textos más cortos y menos piezas." });
+      continue;
+    }
     try {
       const r = o.validate(extractJson(text));
       if (r.ok) return r.value;

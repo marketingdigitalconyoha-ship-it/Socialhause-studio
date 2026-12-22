@@ -3,6 +3,8 @@ import { Readable } from "node:stream";
 import { pipeline as pump } from "node:stream/promises";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Db, Storage, OutputRow } from "./pipeline";
+import type { CampaignDeps } from "./campaign-job";
+import { callClaudeJson } from "@sh/core";
 
 export function serviceClient(): SupabaseClient {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -49,6 +51,21 @@ export function supabaseStorage(sb: SupabaseClient): Storage {
       const { error } = await sb.storage.from(bucket).upload(path, createReadStream(file) as any, { contentType, upsert: true, duplex: "half" } as any);
       if (error) throw new Error(`No se pudo guardar ${bucket}/${path}: ${error.message}`);
       return size;
+    },
+  };
+}
+
+export function supabaseCampaignDeps(sb: SupabaseClient): CampaignDeps {
+  return {
+    getCampaign: async (id) => (await sb.from("campaigns").select("id,user_id,product_id,goal,days").eq("id", id).maybeSingle()).data as any,
+    getProduct: async (id, uid) => (await sb.from("products").select("*").eq("id", id).eq("user_id", uid).maybeSingle()).data as any,
+    getBrand: async (uid) => ((await sb.from("brand_kits").select("tone,audience,handle").eq("user_id", uid).maybeSingle()).data as any) ?? { tone: "", audience: "", handle: "" },
+    updateCampaign: async (id, patch) => void must(await sb.from("campaigns").update(patch).eq("id", id)),
+    updateJob: async (id, patch) => void must(await sb.from("jobs").update(patch).eq("id", id)),
+    ai: (o) => {
+      const apiKey = process.env.ANTHROPIC_API_KEY;
+      if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY");
+      return callClaudeJson({ ...o, apiKey, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5", timeoutMs: 280000 });
     },
   };
 }

@@ -25,6 +25,24 @@ describe("validateCampaign", () => {
   });
 });
 
+describe("invented testimonials anywhere", () => {
+  it("flags a quote in the caption or hook", () => {
+    const r = validateCampaign(base([...mixed, piece(7, "venta", { title: "Oferta", caption: '"Me cambió la vida por completo" — Ana' })]), 7);
+    expect(r.ok && r.value.pieces.at(-1)!.needs_real_testimonial).toBe(true);
+    const r2 = validateCampaign(base([...mixed, piece(7, "venta", { title: "Oferta", hook: "«Nunca pensé vender tanto», dice Laura" })]), 7);
+    expect(r2.ok && r2.value.pieces.at(-1)!.needs_real_testimonial).toBe(true);
+  });
+  it("flags emails with invented quotes", () => {
+    const d = { ...base(mixed), emails: [{ day: 2, subject: "Mira esto", body: 'Mi clienta Sofía escribió: "gracias a ti dupliqué mis ventas"' }] };
+    const r = validateCampaign(d, 7);
+    expect(r.ok && r.value.emails[0].needs_real_testimonial).toBe(true);
+  });
+  it("does not flag ordinary copy", () => {
+    const r = validateCampaign(base(mixed), 7);
+    expect(r.ok && r.value.pieces.every((p) => !p.needs_real_testimonial)).toBe(true);
+  });
+});
+
 describe("campaignPrompt", () => {
   it("includes product price, link and promotion verbatim and forbids invented testimonials", () => {
     const p = campaignPrompt({

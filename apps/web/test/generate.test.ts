@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { generateCarousel, generateCampaign, type GenDeps } from "../lib/generate";
+import { generateCarousel, requestCampaign, type GenDeps } from "../lib/generate";
 
 const draft = { title: "T", slides: [{ kind: "portada", title: "a", body: "", bullets: [] }, ...Array(4).fill({ kind: "contenido", title: "b", body: "", bullets: [] }), { kind: "cta", title: "c", body: "", bullets: [] }], caption: "c", hashtags: ["#a"] };
 const product = { id: "p1", name: "Mentoría", price: 197, currency: "USD", description: "", benefits: [], audience: "", buy_url: "", promotion: "", photos: [] };
@@ -13,6 +13,7 @@ function deps(over: Partial<GenDeps> = {}) {
     loadBrand: vi.fn(async () => ({ tone: "", audience: "", handle: "@sh", primary_color: "#e6007e", font: "Montserrat" })),
     ai: vi.fn(async (o: any) => { calls.push("ai"); return o.validate(draft).value; }),
     save: vi.fn(async () => { calls.push("save"); return "c1"; }),
+    requestCampaign: vi.fn(async () => { calls.push("request_campaign"); return "camp1"; }),
     ...over,
   };
   return { d, calls };
@@ -54,15 +55,29 @@ describe("generateCarousel", () => {
   });
 });
 
-describe("generateCampaign", () => {
-  it("foreign product → 404 without credit", async () => {
+describe("requestCampaign", () => {
+  it("foreign product → 404 without queuing", async () => {
     const { d, calls } = deps();
-    const r = await generateCampaign(d, { productId: "ajeno", goal: "lanzamiento", days: 14 });
+    const r = await requestCampaign(d, { productId: "ajeno", goal: "lanzamiento", days: 14 });
     expect(r.status).toBe(404);
     expect(calls).toEqual([]);
   });
   it("invalid days → 400", async () => {
     const { d } = deps();
-    expect((await generateCampaign(d, { productId: "p1", goal: "lanzamiento", days: 10 as any })).status).toBe(400);
+    expect((await requestCampaign(d, { productId: "p1", goal: "lanzamiento", days: 10 as any })).status).toBe(400);
+  });
+  it("queues a background job instead of calling the AI in the request", async () => {
+    const { d, calls } = deps();
+    const r = await requestCampaign(d, { productId: "p1", goal: "promocion", days: 30 });
+    expect(r).toEqual({ status: 200, body: { id: "camp1" } });
+    expect(calls).toEqual(["request_campaign"]);
+  });
+  it("out of credits → 429", async () => {
+    const { d } = deps({ requestCampaign: vi.fn(async () => { throw new Error("Llegaste al límite de generaciones de hoy. Vuelve mañana."); }) });
+    expect((await requestCampaign(d, { productId: "p1", goal: "promocion", days: 7 })).status).toBe(429);
+  });
+  it("non-string topic → 400, not 500", async () => {
+    const { d } = deps();
+    expect((await generateCarousel(d, { source: "tema", topic: 42 as any, style: "editorial", slides: 6 })).status).toBe(400);
   });
 });

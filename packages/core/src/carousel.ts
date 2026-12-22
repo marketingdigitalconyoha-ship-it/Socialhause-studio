@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { looksLikeTestimonial } from "./campaign";
 
 export type CarouselStyle = "minimalista" | "editorial" | "beauty" | "luxury" | "educativo" | "motivacional" | "comercial";
 
@@ -42,7 +43,7 @@ const DraftSchema = z.object({
   hashtags: z.array(z.string().max(60)).max(30).default([]),
 });
 export type Slide = z.infer<typeof SlideSchema>;
-export type CarouselDraft = z.infer<typeof DraftSchema>;
+export type CarouselDraft = z.infer<typeof DraftSchema> & { needs_real_testimonial: boolean };
 
 export const MIN_SLIDES = 5;
 export const MAX_SLIDES = 10;
@@ -60,7 +61,9 @@ export function validateCarousel(x: unknown): { ok: true; value: CarouselDraft }
   for (let i = 1; i < rest.length; i++) if (rest[i].kind === "portada") rest[i] = { ...rest[i], kind: "contenido" };
   const cta = ctas[ctas.length - 1] ?? { kind: "cta" as const, title: "¿Te sirvió?", body: "Guárdalo y compártelo con alguien que lo necesite.", bullets: [] };
   const hashtags = d.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, ""));
-  return { ok: true, value: { ...d, slides: [...rest, cta], hashtags } };
+  const all = [...rest, cta];
+  const needs_real_testimonial = looksLikeTestimonial(all.map((x) => [x.title, x.body, ...x.bullets].join("\n")).join("\n") + "\n" + d.caption);
+  return { ok: true, value: { ...d, slides: all, hashtags, needs_real_testimonial } };
 }
 
 export interface BrandVoice {
@@ -79,7 +82,7 @@ export function carouselPrompt(i: { source: { kind: "tema" | "proyecto" | "produ
     "Diapositivas intermedias (kind \"contenido\" o \"consejo\"): una idea por diapositiva, título de máximo 8 palabras, body de máximo 220 caracteres o hasta 4 bullets cortos.",
     `Última diapositiva (kind "cta"): llamado a la acción claro (guardar, comentar, escribir por DM o comprar) mencionando ${i.brand.handle || "la cuenta"}.`,
     `Tono: ${i.brand.tone || "cercano y profesional"}. Público: ${i.brand.audience || "general"}.`,
-    "No inventes datos, cifras, estudios, precios, testimonios ni promociones. Usa solo la información de la fuente.",
+    "No inventes datos, cifras, estudios, precios, testimonios, citas de clientas ni promociones. Usa solo la información de la fuente. Si el enfoque pide un testimonio, deja una diapositiva que diga dónde va el testimonio real, sin escribirlo.",
     "caption: 3 a 6 líneas que amplían el carrusel y cierran con el CTA. hashtags: de 8 a 15 relevantes en español.",
     'Responde SOLO con JSON: {"title":"...","slides":[{"kind":"portada|contenido|consejo|cta","title":"...","body":"...","bullets":["..."]}],"caption":"...","hashtags":["#..."]}',
   ].join("\n");

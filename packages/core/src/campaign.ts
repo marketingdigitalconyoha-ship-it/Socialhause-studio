@@ -23,12 +23,17 @@ const PieceSchema = z.object({
 const CampaignSchema = z.object({
   summary: z.string().max(1500).default(""),
   pieces: z.array(PieceSchema).min(3).max(60),
-  emails: z.array(z.object({ day: z.number().int(), subject: z.string().max(150), body: z.string().max(4000) })).max(8).default([]),
+  emails: z.array(z.object({ day: z.number().int(), subject: z.string().max(150), body: z.string().max(4000), needs_real_testimonial: z.boolean().default(false) })).max(8).default([]),
 });
 export type Piece = z.infer<typeof PieceSchema>;
 export type CampaignDraft = z.infer<typeof CampaignSchema>;
 
-const TESTIMONIAL = /testimoni|rese[ñn]a|opini[oó]n de (una |mi |la )?client|caso de [eé]xito|lo que dicen/i;
+const TESTIMONIAL_WORDS = /testimoni|rese[ñn]a|opini[oó]n de (una |mi |la )?client|caso de [eé]xito|lo que dicen/i;
+// a quoted sentence attributed to someone: "…" — Ana · «…», dice Laura · escribió: "…"
+const QUOTE_ATTRIBUTED = /["“«][^"”»]{8,}["”»]\s*[,.]?\s*(?:[—–-]\s*\p{Lu}|(?:dice|dijo|escribi[oó]|cuenta|comenta|asegura)\s+\p{Lu})/u;
+const SAYS_QUOTE = /(?:dice|dijo|escribi[oó]|cuenta|comenta|asegura)\s*:?\s*["“«][^"”»]{8,}["”»]/iu;
+/** True when the text looks like a testimonial or puts words in a customer's mouth. */
+export const looksLikeTestimonial = (text: string): boolean => TESTIMONIAL_WORDS.test(text) || QUOTE_ATTRIBUTED.test(text) || SAYS_QUOTE.test(text);
 const MAX_SHARE = 0.6;
 
 export function validateCampaign(x: unknown, days: number): { ok: true; value: CampaignDraft } | { ok: false; reason: string } {
@@ -43,9 +48,11 @@ export function validateCampaign(x: unknown, days: number): { ok: true; value: C
     if (share > MAX_SHARE) return { ok: false, reason: `Hay demasiado contenido de tipo ${t} (${Math.round(share * 100)} %). Ninguno debe pasar del 60 %.` };
   }
   const pieces = d.pieces
-    .map((pc) => ({ ...pc, needs_real_testimonial: pc.needs_real_testimonial || TESTIMONIAL.test(`${pc.title} ${pc.script}`) }))
+    .map((pc) => ({ ...pc, needs_real_testimonial: pc.needs_real_testimonial || looksLikeTestimonial([pc.title, pc.hook, pc.script, pc.caption, pc.cta].join("\n")) }))
     .sort((a, b) => a.day - b.day);
-  const emails = d.emails.map((e) => ({ ...e, day: Math.min(days, Math.max(1, e.day)) })).sort((a, b) => a.day - b.day);
+  const emails = d.emails
+    .map((e) => ({ ...e, day: Math.min(days, Math.max(1, e.day)), needs_real_testimonial: e.needs_real_testimonial || looksLikeTestimonial(`${e.subject}\n${e.body}`) }))
+    .sort((a, b) => a.day - b.day);
   return { ok: true, value: { ...d, pieces, emails } };
 }
 
@@ -73,13 +80,13 @@ export function productFacts(p: ProductFacts): string {
 }
 
 export function campaignPrompt(i: { product: ProductFacts; goal: Goal; days: number; brand: BrandVoice }) {
-  const perDay = i.days <= 7 ? "1 o 2 piezas por día" : i.days <= 14 ? "1 pieza por día y 2 en días clave" : "4 o 5 piezas por semana";
+  const perDay = i.days <= 7 ? "entre 7 y 10 piezas en total" : i.days <= 14 ? "entre 12 y 16 piezas en total" : "entre 18 y 24 piezas en total";
   const system = [
     "Eres estratega de social commerce. Creas campañas en español para vender un producto o servicio en Instagram, TikTok y Facebook.",
     `Objetivo: ${GOALS[i.goal]}. Duración: ${i.days} días (day va de 1 a ${i.days}). Ritmo: ${perDay}.`,
     "Mezcla tres tipos: educativo (enseña algo útil relacionado), conexion (historia personal, detrás de cámaras, valores) y venta (beneficios, objeciones, comparación, oferta, cierre). Ninguno puede pasar del 60 % de las piezas.",
     i.goal === "lanzamiento" ? "Estructura de lanzamiento: calentamiento (educa y conecta), apertura (anuncio y oferta), cierre (urgencia real solo si hay promoción con fecha)." : "Reparte las ventas a lo largo de la campaña, sin saturar.",
-    "Formatos: reel, carrusel, historia, post o live. Para reels y lives escribe un guion hablado con gancho en los 2 primeros segundos.",
+    "Formatos: reel, carrusel, historia, post o live. Para reels y lives escribe un guion hablado con gancho en los 2 primeros segundos. Guiones de máximo 700 caracteres y captions de máximo 500.",
     "Nunca inventes testimonios, reseñas, citas de clientas, cifras de resultados, estudios ni descuentos. Si una pieza es de testimonio, escribe una guía para pedirle uno a una clienta real y marca needs_real_testimonial=true.",
     "Usa el precio, el enlace y la promoción exactamente como vienen. Si no hay precio o promoción, no los menciones.",
     `Tono: ${i.brand.tone || "cercano y profesional"}. Cuenta: ${i.brand.handle || "la marca"}.`,

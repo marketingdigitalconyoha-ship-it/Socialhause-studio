@@ -90,7 +90,7 @@ export default function ProductForm({ product, campaigns }: { product: Product |
 
   async function createCampaign() {
     if (!product) return;
-    setBusy("La IA está armando tu campaña… puede tardar hasta 1 minuto.");
+    setBusy("Preparando tu campaña…");
     setMsg(null);
     const res = await fetch("/api/campaigns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: product.id, goal, days }) });
     const j = await res.json().catch(() => ({}));
