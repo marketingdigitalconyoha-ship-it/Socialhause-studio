@@ -5,3 +5,4 @@ export type { Word, Range } from "./transcript";
 export * from "./ai/claude";
 export * from "./carousel";
 export * from "./campaign";
+export * from "./calendar";
