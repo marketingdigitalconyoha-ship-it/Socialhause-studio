@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function Editor({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const sb = await supabaseServer();
-  const { data: c } = await sb.from("carousels").select("id,title,style,product_id,slides,theme,caption,hashtags,status,needs_real_testimonial").eq("id", id).maybeSingle();
+  const { data: c } = await sb.from("carousels").select("id,title,style,product_id,slides,theme,caption,hashtags,status,needs_real_testimonial,export_paths,exported_at").eq("id", id).maybeSingle();
   if (!c) notFound();
   let photos: string[] = [];
   if (c.product_id) {

@@ -2,6 +2,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { sameInstant } from "@/lib/calendar";
+import { readiness } from "@sh/core/web";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import AutoPublish, { type AutoState } from "./AutoPublish";
 import { FORMATS, FORMAT_LABEL, PLATFORMS, STATUSES, STATUS_LABEL, canTransition, compatible, utcToZoned, zonedToUtc } from "@sh/core/web";
 
 export interface Post {
@@ -20,6 +23,9 @@ export interface Post {
   carousel_id: string | null;
   campaign_id: string | null;
   campaign_day: number | null;
+  publish_consent_at: string | null;
+  platform_options: Record<string, any>;
+  media: { path: string; kind: "image" | "video" }[];
 }
 
 export const EMPTY_POST: Omit<Post, "id"> = {
@@ -37,6 +43,9 @@ export const EMPTY_POST: Omit<Post, "id"> = {
   carousel_id: null,
   campaign_id: null,
   campaign_day: null,
+  publish_consent_at: null,
+  platform_options: {},
+  media: [],
 };
 
 export default function PostDrawer(props: {
@@ -54,6 +63,14 @@ export default function PostDrawer(props: {
   const [time, setTime] = useState(z?.time ?? "");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState<AutoState>({ media: original.media ?? [], platform_options: original.platform_options ?? {}, consent: !!original.publish_consent_at });
+  const contentChanged =
+    JSON.stringify([p.title, p.platforms, p.format, p.caption, p.hashtags, auto.media, auto.platform_options]) !==
+    JSON.stringify([original.title, original.platforms, original.format, original.caption, original.hashtags, original.media ?? [], original.platform_options ?? {}]);
+  // what was authorized changed: ask for authorization again
+  useEffect(() => {
+    if (contentChanged && original.publish_consent_at && auto.consent && auto.consent === !!original.publish_consent_at) setAuto((a) => ({ ...a, consent: false }));
+  }, [contentChanged]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
@@ -76,6 +93,20 @@ export default function PostDrawer(props: {
     if (!scheduled_at && status === "programada") status = "aprobada";
     const t = canTransition(original.status, status, { scheduled_at });
     if (t) return setErr(t);
+    if (auto.consent && status === "programada") {
+      const sb = supabaseBrowser();
+      const { data: accounts } = await sb.from("social_accounts").select("platform,status");
+      let images = auto.media.filter((m) => m.kind === "image").length;
+      if (original.carousel_id) {
+        const { data: c } = await sb.from("carousels").select("export_paths,exported_at,updated_at").eq("id", original.carousel_id).maybeSingle();
+        const stale = !!(c?.exported_at && c.updated_at && new Date(c.updated_at).getTime() > new Date(c.exported_at).getTime() + 5000);
+        if (!stale) images = c?.export_paths?.length ?? 0;
+      }
+      const bad = readiness({ platforms: p.platforms, format: p.format }, { accounts: (accounts as any[]) ?? [], media: { video: !!original.output_id || auto.media.some((m) => m.kind === "video"), images } }).filter((r) => !r.ok);
+      if (bad.length) return setErr(`Para autorizar la publicación automática, resuelve: ${bad.map((b) => b.reason).join(" ")}`);
+      if (p.platforms.includes("TikTok") && !auto.platform_options.tiktok?.privacy_level) return setErr("Elige quién puede ver el video en TikTok.");
+    }
+    const consentAt = auto.consent && status === "programada" ? (original.publish_consent_at && !contentChanged ? original.publish_consent_at : new Date().toISOString()) : null;
     setBusy(true);
     const e = await props.onSave(
       {
@@ -89,6 +120,9 @@ export default function PostDrawer(props: {
         caption: p.caption,
         hashtags: p.hashtags,
         notes: p.notes,
+        media: auto.media,
+        platform_options: auto.platform_options,
+        publish_consent_at: consentAt,
       },
       original.id,
     );
@@ -129,9 +163,17 @@ export default function PostDrawer(props: {
               {p.output_id && <span>video aprobado de la biblioteca</span>}
             </div>
           )}
+          <AutoPublish post={{ id: original.id, platforms: p.platforms, format: p.format, status: p.status, output_id: original.output_id, carousel_id: original.carousel_id }} value={auto} onChange={setAuto} contentChanged={contentChanged} />
           {err && <div className="alert err">{err}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
             <button className="btn" onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>
+            {original.id && original.status === "programada" && original.publish_consent_at && (
+              <button className="btn dark" disabled={busy} onClick={async () => {
+                if (!window.confirm("¿Publicar ahora en las redes elegidas?")) return;
+                const { error } = await supabaseBrowser().rpc("publish_now", { p: original.id });
+                if (error) setErr(error.message); else { setErr(null); props.onClose(); }
+              }}>Publicar ahora</button>
+            )}
             {original.id && (
               <button className="btn line" onClick={async () => { if (window.confirm("¿Eliminar esta publicación del calendario?")) { await props.onDelete(original.id!); props.onClose(); } }}>
                 Eliminar

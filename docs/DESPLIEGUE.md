@@ -26,7 +26,7 @@ Necesitas el plan Pro de Supabase porque el gratuito no permite subir archivos d
 
 1. Entra a supabase.com, crea una organización y un proyecto nuevo. Guarda la contraseña de la base de datos en un lugar seguro.
 2. Cambia el plan a **Pro**: *Organization → Billing*.
-3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite, en orden, con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas) y `supabase/migrations/0003_fase3.sql` (calendario).
+3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite, en orden, con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas) `supabase/migrations/0003_fase3.sql` (calendario) y `supabase/migrations/0004_fase4.sql` (redes y publicación).
 4. **Permite archivos de hasta 1 GB.** Ve a *Project Settings → Storage → Upload file size limit* y pon `1 GB`.
 5. **Activa el progreso en vivo.** Ve a *Database → Publications → supabase_realtime* y marca las tablas `jobs`, `outputs` y `projects`. Si el SQL del punto 3 ya lo hizo, aparecerán marcadas.
 6. **Copia tus claves.** Ve a *Project Settings → API* y guarda:
@@ -109,6 +109,46 @@ Vuelve a entrar y verás **Administración** en el menú. Ahí ves cuántas usua
 - "Organizar con la agenda inteligente" reparte las publicaciones sin fecha del periodo que estás viendo. Las que están **Aprobadas** pasan a **Programadas**.
 - En esta fase, "Publicada" se marca a mano. La fase 4 publicará sola lo programado.
 
+## Fase 4: conectar redes y publicar automáticamente
+
+### Antes de empezar: los permisos tardan semanas
+
+Cada red revisa tu aplicación antes de dejarla publicar para el público. **Empieza estos trámites ya.** Mientras tanto la conexión funciona con las restricciones de la tabla.
+
+| Red | Qué pedir | Mientras no esté aprobado |
+|---|---|---|
+| Instagram y Facebook | En developers.facebook.com, crea una app de tipo **Empresa** y agrega los productos **Instagram (API with Instagram Login)** y **Facebook Login for Business**. Pide los permisos `instagram_business_basic`, `instagram_business_content_publish`, `pages_show_list`, `pages_manage_posts` y `pages_read_engagement`. Después envía la **revisión de la app** (App Review) con un video de demostración, verifica tu negocio y pasa la app a modo **Live** | Solo funciona con las cuentas que agregues como testers de la app |
+| TikTok | En developers.tiktok.com, crea una app, agrega **Login Kit** y **Content Posting API** con **Direct Post** activado y pide `user.info.basic` y `video.publish`. Para publicar en público, envía la **auditoría de Content Posting API** | Solo cuentas en privado, visibilidad "solo yo" y hasta 5 usuarias al día |
+| YouTube | En console.cloud.google.com, crea un proyecto, activa **YouTube Data API v3** y configura la pantalla de consentimiento con el permiso `youtube.upload`. Envía la **verificación de la app** y el formulario **YouTube API Services Audit** | Los videos quedan privados y bloqueados |
+| Pinterest | En developers.pinterest.com, crea una app (necesitas una cuenta de empresa) y pide el **acceso estándar** con un video que muestre la conexión y la creación de un pin | No se pueden crear pines |
+
+### Direcciones de retorno (redirect URIs)
+
+Registra exactamente estas direcciones en cada app, con tu dominio:
+
+- `https://TU-DOMINIO/api/social/instagram/callback`
+- `https://TU-DOMINIO/api/social/facebook/callback`
+- `https://TU-DOMINIO/api/social/tiktok/callback`
+- `https://TU-DOMINIO/api/social/youtube/callback`
+- `https://TU-DOMINIO/api/social/pinterest/callback`
+
+### Variables
+
+- **Genera la llave de cifrado** una sola vez: `openssl rand -base64 32`. Ponla como `TOKEN_ENC_KEY` en **Vercel y Railway, con el mismo valor**. Si la pierdes o la cambias, todas las usuarias tendrán que volver a conectar sus redes.
+- **En Vercel y en Railway:** `NEXT_PUBLIC_SITE_URL` (tu dominio con `https://`), `TOKEN_ENC_KEY`, y las llaves de cada red (`META_APP_ID`/`META_APP_SECRET`, `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `PINTEREST_APP_ID`/`PINTEREST_APP_SECRET`).
+- **Si falta alguna red:** su tarjeta en Redes dice "Pendiente de configurar en el servidor" y no se puede conectar.
+
+### Cómo se publica
+
+1. La usuaria conecta su cuenta en **Redes**.
+2. En el Calendario aprueba la publicación, la programa y marca **"Autorizo que SOCIALHAUS STUDIO publique esto automáticamente"**. Para TikTok elige además quién puede verla.
+3. El procesador revisa cada 30 segundos, publica a la hora indicada y deja el enlace en el historial. Si falla, avisa en **Avisos**.
+
+Más detalles:
+
+- Si se cambia el texto, las redes o los archivos después de autorizar, hay que volver a autorizar. Mover la fecha no quita la autorización.
+- Los carruseles se publican desde las imágenes que se guardan con **"Preparar para publicar"** en el editor.
+
 ## Si algo falla
 
 | Lo que ves | Qué revisar |
@@ -118,6 +158,11 @@ Vuelve a entrar y verás **Administración** en el menú. Ahí ves cuántas usua
 | "El servicio de transcripción está saturado" | El saldo de OpenAI |
 | "No pudimos armar este video" | El saldo de Anthropic. Presiona "Crear una versión nueva con IA" |
 | "La IA no respondió" al crear un carrusel o una campaña | Que `ANTHROPIC_API_KEY` esté en Vercel y que haya saldo |
+| Una red dice "Pendiente de configurar en el servidor" | Faltan sus variables o `NEXT_PUBLIC_SITE_URL` o `TOKEN_ENC_KEY` en Vercel |
+| Al conectar, sale "Termina la conexión en el mismo navegador" | La conexión se empezó en otro navegador o pasaron más de 10 minutos. Vuelve a tocar Conectar |
+| Las publicaciones se quedan "En cola" | `TOKEN_ENC_KEY` en Railway (sin ella, el procesador apaga la publicación automática) |
+| TikTok: "solo permite publicar en cuentas privadas" | La app no pasó la auditoría de TikTok. Pon la cuenta en privado o espera la aprobación |
+| YouTube: el video quedó privado | El proyecto de Google no pasó la auditoría |
 | "Llegaste al límite de generaciones de hoy" | Es el límite diario de la usuaria. Se renueva a medianoche (hora del servidor) |
 | No llega el correo de confirmación | *Authentication → Emails* en Supabase. Para muchas usuarias, configura un servicio de correo propio (SMTP) |
 | Los subtítulos salen con otra tipografía | En los logs de Railway, busca "font not found" y avísale a quien mantiene el código |

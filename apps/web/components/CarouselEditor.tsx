@@ -19,6 +19,8 @@ export interface CarouselRow {
   hashtags: string[];
   status: string;
   needs_real_testimonial?: boolean;
+  export_paths?: string[];
+  exported_at?: string | null;
 }
 
 const KINDS: [SlideData["kind"], string][] = [["portada", "Portada"], ["contenido", "Contenido"], ["consejo", "Consejo"], ["cta", "Llamado a la acción"]];
@@ -34,6 +36,8 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
   const [msg, setMsg] = useState<string | null>(null);
   const [previewW, setPreviewW] = useState(420);
   const [overflow, setOverflow] = useState<Record<string, boolean>>({});
+  const [exportedAt, setExportedAt] = useState<string | null>(initial.exported_at ?? null);
+  const [editedSinceExport, setEditedSinceExport] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const exportRefs = useRef<(HTMLDivElement | null)[]>([]);
   const first = useRef(true);
@@ -57,6 +61,7 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
       return;
     }
     setSaved("saving");
+    setEditedSinceExport(true);
     const t = setTimeout(async () => {
       const { error } = await sb
         .from("carousels")
@@ -139,6 +144,36 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
       setBusy(null);
     }
   }
+  async function prepareForPublishing() {
+    if (c.slides.some((sl) => overflow[sl.id])) return setMsg("Primero arregla las diapositivas con demasiado texto.");
+    if (c.slides.length < 2) return setMsg("Un carrusel necesita al menos 2 diapositivas.");
+    setBusy("Preparando imágenes para publicar…");
+    setMsg(null);
+    try {
+      const { renderAll } = await import("./exporter");
+      const nodes = exportRefs.current.slice(0, c.slides.length).filter(Boolean) as HTMLElement[];
+      const pngs = await renderAll(nodes);
+      const { data: { user } } = await sb.auth.getUser();
+      const paths: string[] = [];
+      for (let i = 0; i < pngs.length; i++) {
+        const blob = await (await fetch(pngs[i])).blob();
+        const path = `${user!.id}/carousels/${c.id}/${String(i + 1).padStart(2, "0")}.png`;
+        const { error } = await sb.storage.from("post-media").upload(path, blob, { contentType: "image/png", upsert: true });
+        if (error) throw error;
+        paths.push(path);
+      }
+      const at = new Date().toISOString();
+      const { error } = await sb.from("carousels").update({ export_paths: paths, exported_at: at }).eq("id", c.id);
+      if (error) throw error;
+      setExportedAt(at);
+      setEditedSinceExport(false);
+      setMsg("Listo: las imágenes quedaron preparadas para publicarse solas.");
+    } catch {
+      setMsg("No pudimos preparar las imágenes. Revisa tu conexión e intenta de nuevo.");
+    } finally {
+      setBusy(null);
+    }
+  }
   const copyCaption = async () => {
     try {
       await navigator.clipboard.writeText(`${c.caption}\n\n${c.hashtags.join(" ")}`);
@@ -159,6 +194,9 @@ export default function CarouselEditor({ initial, productPhotos }: { initial: Ca
           <p className="small">{saved === "saving" ? "Guardando…" : saved === "err" ? "No se pudo guardar. Revisa tu conexión." : "Cambios guardados"} · {c.slides.length} diapositivas</p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button className="btn ghost" onClick={prepareForPublishing} disabled={!!busy} title="Guarda las imágenes en la nube para que el carrusel se publique solo">
+            {exportedAt && !editedSinceExport ? "Preparado ✓" : "Preparar para publicar"}
+          </button>
           <AddToCalendar kind="carousel" id={c.id} small={false} />
           <button className="btn dark" onClick={() => doExport("zip")} disabled={!!busy}>PNG (ZIP)</button>
           <button className="btn dark" onClick={() => doExport("pdf")} disabled={!!busy}>PDF</button>

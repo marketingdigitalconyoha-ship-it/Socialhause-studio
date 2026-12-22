@@ -228,3 +228,13 @@ td { padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .cal.semana .dow { display: none; }
   .cal.semana .day-cell { min-height: 0; }
 }
+
+/* ── fase 4 ── */
+.badge { margin-left: auto; background: var(--fuchsia); color: #fff; border-radius: 99px; font-size: 12px; font-weight: 700; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 6px; }
+.nav a[aria-current="page"] .badge { background: #fff; color: var(--ink); }
+@media (max-width: 880px) { .nav .badge { position: absolute; transform: translate(12px, -10px); min-width: 18px; height: 18px; font-size: 11px; } .nav a { position: relative; } }
+.ready { display: grid; gap: 6px; }
+.ready div { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.ready .ok::before { content: "✓"; color: var(--ok); font-weight: 700; }
+.ready .no::before { content: "!"; color: var(--err); font-weight: 700; }
+.autopub { border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 12px; }

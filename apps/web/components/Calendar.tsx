@@ -8,7 +8,7 @@ import PostDrawer, { EMPTY_POST, type Post } from "./PostDrawer";
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DOW = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const SHORT: Record<string, string> = { Instagram: "IG", TikTok: "TT", Facebook: "FB", YouTube: "YT", Pinterest: "PI" };
-const COLS = "id,title,platforms,format,status,type,scheduled_at,published_at,caption,hashtags,notes,output_id,carousel_id,campaign_id,campaign_day";
+const COLS = "id,title,platforms,format,status,type,scheduled_at,published_at,caption,hashtags,notes,output_id,carousel_id,campaign_id,campaign_day,publish_consent_at,platform_options,media";
 
 interface Settings { timezone: string; slots: Record<string, string[]>; max_per_day: number }
 
@@ -131,7 +131,7 @@ export default function Calendar({ initialSettings }: { initialSettings: Setting
     >
       <span className="t">{p.scheduled_at ? utcToZoned(new Date(p.scheduled_at), tz).time : ""}</span>
       <span className="n">{p.title}</span>
-      <span className="m">{p.platforms.map((x) => SHORT[x]).join(" ")} · {FORMAT_LABEL[p.format as Format]}</span>
+      <span className="m">{p.platforms.map((x) => SHORT[x]).join(" ")} · {FORMAT_LABEL[p.format as Format]}{p.status === "programada" ? (p.publish_consent_at ? " · automática" : " · recordatorio") : ""}</span>
     </button>
   );
 

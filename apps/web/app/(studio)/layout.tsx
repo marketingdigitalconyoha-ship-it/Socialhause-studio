@@ -8,10 +8,13 @@ export default async function StudioLayout({ children }: { children: React.React
     data: { user },
   } = await sb.auth.getUser();
   if (!user) redirect("/entrar");
-  const { data: admin } = await sb.rpc("is_admin");
+  const [{ data: admin }, { count: unread }] = await Promise.all([
+    sb.rpc("is_admin"),
+    sb.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+  ]);
   return (
     <div className="shell">
-      <Sidebar email={user.email ?? ""} isAdmin={!!admin} />
+      <Sidebar email={user.email ?? ""} isAdmin={!!admin} unread={unread ?? 0} />
       <main className="page">{children}</main>
     </div>
   );

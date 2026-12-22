@@ -6,7 +6,7 @@ import { SLIDE_W, SLIDE_H } from "./Slide";
 
 const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "carrusel";
 
-async function renderAll(nodes: HTMLElement[]): Promise<string[]> {
+export async function renderAll(nodes: HTMLElement[]): Promise<string[]> {
   await document.fonts.ready;
   const out: string[] = [];
   for (const n of nodes) out.push(await toPng(n, { width: SLIDE_W, height: SLIDE_H, pixelRatio: 1, cacheBust: true }));
