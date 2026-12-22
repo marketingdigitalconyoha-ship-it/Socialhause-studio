@@ -69,6 +69,17 @@ begin
   update social_accounts set status = 'desconectada', updated_at = now() where id = acc;
 end $$;
 
+-- the web server reads its own user's token (still encrypted) to query live data such as TikTok creator info
+create function public.my_social_token(p_platform text)
+returns table (access_token text, refresh_token text, expires_at timestamptz, external_id text, name text, handle text, avatar_url text, settings jsonb, scopes text)
+language sql stable security definer set search_path = public as $$
+  select t.access_token, t.refresh_token, a.expires_at, a.external_id, a.name, a.handle, a.avatar_url, a.settings, a.scopes
+  from social_accounts a join social_tokens t on t.account_id = a.id
+  where a.user_id = auth.uid() and a.platform = p_platform and a.status = 'conectada';
+$$;
+revoke all on function public.my_social_token(text) from public, anon;
+grant execute on function public.my_social_token(text) to authenticated;
+
 -- ───────────── posts: consent, media and per-platform options ─────────────
 alter table public.posts
   add column publish_consent_at timestamptz,

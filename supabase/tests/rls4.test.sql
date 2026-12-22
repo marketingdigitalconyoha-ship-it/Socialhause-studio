@@ -8,7 +8,10 @@ select save_social_account('Instagram','ig-123','Mi marca','@mimarca',null,'v1:e
 do $$ declare n int; begin
   select count(*) into n from social_accounts where platform = 'Instagram' and status = 'conectada'; if n <> 1 then raise exception 'FAIL: account not saved'; end if;
 end $$;
--- the browser can never read tokens
+do $$ begin
+  if (select count(*) from my_social_token('Instagram')) <> 1 then raise exception 'FAIL: owner cannot read own encrypted token'; end if;
+end $$;
+-- the browser can never read the tokens table
 do $$ begin
   perform * from social_tokens;
   raise exception 'FAIL: user read tokens';
@@ -66,6 +69,9 @@ do $$ declare n int; begin
   select count(*) into n from social_accounts; if n <> 0 then raise exception 'FAIL: B sees accounts'; end if;
   select count(*) into n from publications; if n <> 0 then raise exception 'FAIL: B sees publications'; end if;
   select count(*) into n from notifications; if n <> 0 then raise exception 'FAIL: B sees notifications'; end if;
+end $$;
+do $$ begin
+  if (select count(*) from my_social_token('Instagram')) <> 0 then raise exception 'FAIL: B read A token'; end if;
 end $$;
 do $$ begin
   perform publish_now('70000000-0000-0000-0000-000000000001');

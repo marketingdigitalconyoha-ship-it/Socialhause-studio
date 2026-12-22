@@ -17,6 +17,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./web": "./src/web.ts"
+    "./web": "./src/web.ts",
+    "./oauth": "./src/oauth.ts",
+    "./secure": "./src/secure.ts"
   }
 }
