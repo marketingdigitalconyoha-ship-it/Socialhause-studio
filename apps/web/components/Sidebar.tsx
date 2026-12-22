@@ -1,0 +1,46 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const I = (d: string) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+const LINKS = [
+  { href: "/biblioteca", label: "Biblioteca", icon: "M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM14 15h6v4h-6z" },
+  { href: "/nuevo", label: "Transformar videos", icon: "M12 5v14M5 12h14" },
+  { href: "/marca", label: "Kit de marca", icon: "M12 3a9 9 0 1 0 0 18c1 0 2-1 1.5-2-.6-1.2.3-2 1.5-2H18a3 3 0 0 0 3-3c0-5-4-11-9-11zM7.5 11h.01M10 7h.01M15 7.5h.01" },
+  { href: "/musica", label: "Música", icon: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" },
+];
+const SOON = ["Carruseles", "Calendario", "Redes", "Analítica"];
+
+export default function Sidebar({ email, isAdmin }: { email: string; isAdmin: boolean }) {
+  const path = usePathname();
+  const links = isAdmin ? [...LINKS, { href: "/admin", label: "Administración", icon: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" }] : LINKS;
+  return (
+    <aside className="side">
+      <Link href="/biblioteca" className="logo">
+        SOCIALHAUS<span>.</span>
+        <br />
+        STUDIO
+        <small>Estudio de contenido con IA</small>
+      </Link>
+      <nav className="nav" aria-label="Principal">
+        {links.map((l) => (
+          <Link key={l.href} href={l.href} aria-current={path.startsWith(l.href) || (l.href === "/biblioteca" && path.startsWith("/proyectos")) ? "page" : undefined}>
+            {I(l.icon)}
+            <span className="label">{l.label}</span>
+          </Link>
+        ))}
+      </nav>
+      <div className="side-foot">
+        <span>Próximamente: {SOON.join(", ").toLowerCase()}.</span>
+        <span title={email} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{email}</span>
+        <form action="/salir" method="post">
+          <button className="btn line sm" type="submit">Salir</button>
+        </form>
+      </div>
+    </aside>
+  );
+}

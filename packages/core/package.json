@@ -4,7 +4,19 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "scripts": { "test": "vitest run" },
-  "dependencies": { "zod": "^3.24.1" },
-  "devDependencies": { "vitest": "^2.1.8", "typescript": "^5.7.2", "@types/node": "^22.10.2" }
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.8",
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.2"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/web.ts"
+  }
 }
