@@ -12,4 +12,4 @@ PSQL="psql -h /tmp -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $PSQL -c "create database t"
 $PSQL -d t -f "$ROOT/supabase/tests/stub.sql"
 for f in "$ROOT"/supabase/migrations/*.sql; do $PSQL -d t -f "$f"; done
-$PSQL -d t -f "$ROOT/supabase/tests/rls.test.sql"
+for f in "$ROOT"/supabase/tests/rls*.test.sql; do $PSQL -d t -f "$f"; done
