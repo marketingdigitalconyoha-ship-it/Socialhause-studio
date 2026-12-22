@@ -26,7 +26,7 @@ Necesitas el plan Pro de Supabase porque el gratuito no permite subir archivos d
 
 1. Entra a supabase.com, crea una organización y un proyecto nuevo. Guarda la contraseña de la base de datos en un lugar seguro.
 2. Cambia el plan a **Pro**: *Organization → Billing*.
-3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success".
+3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas).
 4. **Permite archivos de hasta 1 GB.** Ve a *Project Settings → Storage → Upload file size limit* y pon `1 GB`.
 5. **Activa el progreso en vivo.** Ve a *Database → Publications → supabase_realtime* y marca las tablas `jobs`, `outputs` y `projects`. Si el SQL del punto 3 ya lo hizo, aparecerán marcadas.
 6. **Copia tus claves.** Ve a *Project Settings → API* y guarda:
@@ -62,7 +62,8 @@ Necesitas el plan Pro de Supabase porque el gratuito no permite subir archivos d
 1. Entra a vercel.com con tu cuenta de GitHub.
 2. *Add New → Project* y elige `socialhaus-studio`.
 3. **Root Directory** = `apps/web`. Vercel detecta Next.js solo.
-4. En *Environment Variables*, agrega `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+4. En *Environment Variables*, agrega `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `ANTHROPIC_API_KEY` y `ANTHROPIC_MODEL=claude-sonnet-4-5`. La web usa la clave de Anthropic en el servidor para escribir carruseles y campañas. Nunca llega al navegador.
+   Las campañas de 30 días pueden tardar más de 60 segundos. Si usas el plan gratuito de Vercel y fallan, elige 7 o 14 días, o pasa al plan Pro.
 5. Presiona **Deploy**. Al terminar tendrás una dirección del tipo `socialhaus-studio.vercel.app`. Después puedes conectar tu propio dominio en *Settings → Domains*.
 
 ## Paso 6 · Conecta las cuentas con tu dirección web
@@ -96,6 +97,12 @@ Vuelve a entrar y verás **Administración** en el menú. Ahí ves cuántas usua
 
 ---
 
+## Fase 2: carruseles y productos
+
+- Cada usuaria tiene **40 generaciones con IA al día** entre carruseles y campañas. Para cambiar el límite, edita `lim constant int := 40` en `0002_fase2.sql` y vuelve a ejecutar esa función.
+- Las fotos de productos y diapositivas van al bucket privado `media`, que crea el SQL.
+- Los carruseles se exportan desde el navegador de la usuaria en PNG (1080×1350, en un ZIP) y en PDF.
+
 ## Si algo falla
 
 | Lo que ves | Qué revisar |
@@ -104,6 +111,8 @@ Vuelve a entrar y verás **Administración** en el menú. Ahí ves cuántas usua
 | El proyecto se queda "En cola" | En Railway, que el worker esté corriendo y que los logs no muestren errores de claves |
 | "El servicio de transcripción está saturado" | El saldo de OpenAI |
 | "No pudimos armar este video" | El saldo de Anthropic. Presiona "Crear una versión nueva con IA" |
+| "La IA no respondió" al crear un carrusel o una campaña | Que `ANTHROPIC_API_KEY` esté en Vercel y que haya saldo |
+| "Llegaste al límite de generaciones de hoy" | Es el límite diario de la usuaria. Se renueva a medianoche (hora del servidor) |
 | No llega el correo de confirmación | *Authentication → Emails* en Supabase. Para muchas usuarias, configura un servicio de correo propio (SMTP) |
 | Los subtítulos salen con otra tipografía | En los logs de Railway, busca "font not found" y avísale a quien mantiene el código |
 
