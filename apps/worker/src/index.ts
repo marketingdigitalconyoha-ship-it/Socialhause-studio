@@ -1,6 +1,8 @@
 import { tmpdir } from "node:os";
 import { serviceClient, supabaseDb, supabaseStorage, supabaseCampaignDeps } from "./storage";
 import { generateCampaignJob } from "./campaign-job";
+import { publishTick } from "./publisher";
+import { supabasePubDeps } from "./publisher-deps";
 import { processProject, renderOne, type Deps, type JobRow } from "./pipeline";
 import { transcribe } from "./ai/transcribe";
 import { planEdits } from "./ai/planner";
@@ -21,6 +23,17 @@ async function main() {
   console.log("SOCIALHAUS worker listo");
   let stop = false;
   process.on("SIGTERM", () => (stop = true));
+
+  // publishing runs in its own loop so a long video render never delays a scheduled post
+  if (process.env.TOKEN_ENC_KEY) {
+    const pubDeps = supabasePubDeps(sb);
+    (async () => {
+      while (!stop) {
+        await publishTick(pubDeps);
+        await new Promise((r) => setTimeout(r, Number(process.env.PUBLISH_POLL_MS || 30000)));
+      }
+    })();
+  } else console.warn("TOKEN_ENC_KEY no está configurada: la publicación automática está apagada.");
   while (!stop) {
     const { data, error } = await sb.rpc("claim_job");
     const job = data as (JobRow & { kind: string }) | null;
