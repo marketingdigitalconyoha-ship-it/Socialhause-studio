@@ -7,3 +7,5 @@ export * from "./ai/claude";
 export * from "./carousel";
 export * from "./campaign";
 export * from "./calendar";
+export * from "./publish";
+export * from "./secure";
