@@ -3,6 +3,8 @@ import { serviceClient, supabaseDb, supabaseStorage, supabaseCampaignDeps } from
 import { generateCampaignJob } from "./campaign-job";
 import { publishTick } from "./publisher";
 import { supabasePubDeps } from "./publisher-deps";
+import { statsTick } from "./stats-loop";
+import { supabaseStatsDeps } from "./stats-deps";
 import { processProject, renderOne, type Deps, type JobRow } from "./pipeline";
 import { transcribe } from "./ai/transcribe";
 import { planEdits } from "./ai/planner";
@@ -33,7 +35,15 @@ async function main() {
         await new Promise((r) => setTimeout(r, Number(process.env.PUBLISH_POLL_MS || 30000)));
       }
     })();
-  } else console.warn("TOKEN_ENC_KEY no está configurada: la publicación automática está apagada.");
+    // metrics: at startup and every 6 hours, in their own loop
+    const statsDeps = supabaseStatsDeps(sb);
+    (async () => {
+      while (!stop) {
+        await statsTick(statsDeps).catch((e) => console.error("stats", e.message));
+        await new Promise((r) => setTimeout(r, Number(process.env.STATS_POLL_MS || 6 * 3600_000)));
+      }
+    })();
+  } else console.warn("TOKEN_ENC_KEY no está configurada: la publicación automática y las estadísticas están apagadas.");
   while (!stop) {
     const { data, error } = await sb.rpc("claim_job");
     const job = data as (JobRow & { kind: string }) | null;

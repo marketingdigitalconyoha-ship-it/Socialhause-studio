@@ -36,9 +36,9 @@ const graph = (env: OAuthEnv) => `https://graph.facebook.com/${env.META_GRAPH_VE
 export const redirectUri = (p: Platform, env: OAuthEnv) => `${env.siteUrl}/api/social/${p.toLowerCase()}/callback`;
 
 export const PROVIDERS: Record<Platform, { scopes: string[]; configured: (env: OAuthEnv) => boolean }> = {
-  Instagram: { scopes: ["instagram_business_basic", "instagram_business_content_publish"], configured: (e) => !!(e.INSTAGRAM_APP_ID && e.INSTAGRAM_APP_SECRET) },
-  Facebook: { scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"], configured: (e) => !!(e.META_APP_ID && e.META_APP_SECRET) },
-  TikTok: { scopes: ["user.info.basic", "video.publish"], configured: (e) => !!(e.TIKTOK_CLIENT_KEY && e.TIKTOK_CLIENT_SECRET) },
+  Instagram: { scopes: ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights"], configured: (e) => !!(e.INSTAGRAM_APP_ID && e.INSTAGRAM_APP_SECRET) },
+  Facebook: { scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights"], configured: (e) => !!(e.META_APP_ID && e.META_APP_SECRET) },
+  TikTok: { scopes: ["user.info.basic", "video.publish", "user.info.stats", "video.list"], configured: (e) => !!(e.TIKTOK_CLIENT_KEY && e.TIKTOK_CLIENT_SECRET) },
   YouTube: {
     scopes: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
     configured: (e) => !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
