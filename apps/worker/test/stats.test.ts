@@ -36,6 +36,15 @@ describe("stats adapters", () => {
     expect(r.m2.likes).toBeNull();
   });
 
+  it("Instagram: a deleted media (code 100 saying 'missing permissions') is skipped, not a scope error", async () => {
+    let n = 0;
+    const f = vi.fn(() => Promise.resolve(n++ === 0
+      ? new Response(JSON.stringify({ error: { code: 100, message: "Object with ID 'x' does not exist, cannot be loaded due to missing permissions" } }), { status: 400 })
+      : new Response(JSON.stringify({ data: [{ name: "views", values: [{ value: 3 }] }] }))));
+    const r = await STATS.Instagram.posts(ctx(f), ["gone", "m2"]);
+    expect(r.m2.views).toBe(3);
+  });
+
   it("Instagram account: followers_count", async () => {
     expect(await STATS.Instagram.account(ctx(vi.fn(json({ followers_count: 4200 }))))).toEqual({ followers: 4200 });
   });
@@ -86,7 +95,7 @@ function fakeDeps(over: Partial<StatsDeps> = {}) {
     listPublications: async () => [{ id: "pub1", external_id: "m1", platform: "Instagram" }],
     saveSnapshots: async (rows) => void saved.push(...rows),
     saveAccountStat: async (row) => void acct.push(row),
-    updateAccount: async (id, patch) => void updates.push({ id, patch }),
+    markStats: async (id, error, at) => void updates.push({ id, patch: { settings: { stats_error: error, stats_at: at } } }),
     adapters: {
       ...STATS,
       Instagram: { posts: async () => ({ m1: { views: 10, reach: 8, likes: 1, comments: 0, shares: 0, saves: 0 } }), account: async () => ({ followers: 99 }) },

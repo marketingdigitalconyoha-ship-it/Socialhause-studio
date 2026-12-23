@@ -88,3 +88,22 @@ describe("grounded insights", () => {
   });
   it("needs 3 to 5 recommendations", () => expect(validateInsights({ ...ok, recommendations: ok.recommendations.slice(0, 2) }, allowed).ok).toBe(false));
 });
+
+describe("validateInsights — review fixes", () => {
+  const base = (over: any = {}) => ({ summary: "ok", recommendations: [1, 2, 3].map(() => ({ title: "R", why: "w", action: "a", format: "reel", platform: "Instagram", type: null, hooks: ["a"] })), stop_doing: ["x"], ...over });
+  it("a small invented percentage is rejected (≤31 exemption no longer covers %)", () => {
+    expect(validateInsights(base({ summary: "Creció un 25 % el alcance" }), [500]).ok).toBe(false);
+  });
+  it("titles and hooks are checked too", () => {
+    const b = base();
+    b.recommendations[0].title = "Tus reels tienen 4.500 vistas más";
+    expect(validateInsights(b, [500]).ok).toBe(false);
+  });
+  it("years and plain small counts are fine", () => {
+    expect(validateInsights(base({ summary: "En 2027 publica 3 reels por semana" }), [500]).ok).toBe(true);
+  });
+  it("'1,5 mil' means 1500", () => {
+    expect(numbersIn("llegó a 1,5 mil vistas")).toEqual([1500]);
+    expect(validateInsights(base({ summary: "llegó a 1,5 mil vistas" }), [1500]).ok).toBe(true);
+  });
+});

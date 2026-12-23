@@ -44,7 +44,7 @@ export function supabaseStatsDeps(sb: SupabaseClient): StatsDeps {
       must(await sb.from("publications").select("id,external_id,platform").eq("user_id", uid).eq("platform", platform).eq("status", "publicada").gte("published_at", since.toISOString()).not("external_id", "is", null)) as any,
     saveSnapshots: async (rows) => void must(await sb.from("post_metric_snapshots").upsert(rows.map((r) => ({ ...r, fetched_at: new Date().toISOString() })), { onConflict: "publication_id,day" })),
     saveAccountStat: async (row) => void must(await sb.from("account_stats").upsert({ ...row, fetched_at: new Date().toISOString() }, { onConflict: "account_id,day" })),
-    updateAccount: async (id, patch) => void must(await sb.from("social_accounts").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id)),
+    markStats: async (id, error, at) => void must(await sb.rpc("mark_account_stats", { p_account: id, p_error: error, p_at: at })),
     adapters: STATS,
   };
 }

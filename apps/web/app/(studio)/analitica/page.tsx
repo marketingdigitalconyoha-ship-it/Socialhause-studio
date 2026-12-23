@@ -38,6 +38,11 @@ export default async function Analitica({ searchParams }: { searchParams: Promis
           Aún no conectas ninguna red. <Link href="/redes" style={{ fontWeight: 700 }}>Conecta tus cuentas</Link> para empezar a ver vistas, alcance y seguidores.
         </div>
       )}
+      {process.env.STATS_SCOPES !== "1" && acc.length > 0 && (
+        <div className="alert" style={{ marginBottom: 10 }}>
+          Falta configuración: las estadísticas de redes se activan cuando cada app (Meta y TikTok) tiene aprobados los permisos de estadísticas y el servidor tiene <code>STATS_SCOPES=1</code>. Después, vuelve a conectar tus cuentas en Redes. Mientras tanto ves enlaces, ventas y lo creado en el estudio.
+        </div>
+      )}
       {statsIssues.map((i) => (
         <div key={i.platform} className="alert err" style={{ marginBottom: 10 }}>
           {i.error} <Link href="/redes" style={{ fontWeight: 700 }}>Ir a Redes</Link>

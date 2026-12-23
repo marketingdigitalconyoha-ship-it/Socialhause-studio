@@ -68,6 +68,12 @@ begin
   return l.target_url;
 end $$;
 
+-- public lookup without counting (bots, previews, HEAD): returns only the destination
+create function public.link_target(p_code text) returns text
+language sql stable security definer set search_path = public as $$
+  select target_url from tracked_links where code = p_code and length(p_code) <= 20;
+$$;
+
 -- ───────────── sales (Hotmart webhook) ─────────────
 create table public.sales_integrations (
   user_id uuid primary key default auth.uid() references public.profiles (id) on delete cascade,
@@ -130,10 +136,26 @@ begin
   values (integ.user_id, 'hotmart', p_transaction, lower(coalesce(p_status, 'unknown')), left(p_product_id, 100), left(p_product_name, 200),
           p_amount, left(upper(p_currency), 3), left(p_sck, 100), left(p_src, 100), link, coalesce(p_at, now()), now())
   on conflict (user_id, provider, transaction) do update set
-    status = excluded.status, amount = coalesce(excluded.amount, sales.amount), currency = coalesce(excluded.currency, sales.currency),
+    -- a final state (refund, chargeback, cancel) is never undone by a late or retried earlier event
+    status = case when sales.status in ('refunded', 'chargeback', 'canceled') and excluded.status not in ('refunded', 'chargeback', 'canceled') then sales.status else excluded.status end,
+    amount = coalesce(excluded.amount, sales.amount), currency = coalesce(excluded.currency, sales.currency),
     link_id = coalesce(sales.link_id, excluded.link_id), updated_at = now();
   update sales_integrations set last_event_at = now() where user_id = integ.user_id;
 end $$;
+
+-- worker: records the stats result without overwriting other settings keys
+create function public.mark_account_stats(p_account uuid, p_error text, p_at timestamptz) returns void
+language sql security definer set search_path = public as $$
+  update social_accounts
+     set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('stats_error', left(p_error, 300), 'stats_at', p_at)
+   where id = p_account;
+$$;
+
+-- gives back the credit of an AI run that produced nothing usable
+create function public.refund_ai_credit() returns void
+language sql security definer set search_path = public as $$
+  update usage set ai_used = greatest(ai_used - 1, 0), updated_at = now() where user_id = auth.uid() and ai_day = current_date;
+$$;
 
 -- ───────────── AI reports ─────────────
 create table public.insights_reports (
@@ -172,6 +194,9 @@ grant delete on public.sales_integrations to authenticated;
 grant insert (days, report) on public.insights_reports to authenticated;
 grant all on public.post_metric_snapshots, public.account_stats, public.tracked_links, public.link_clicks, public.sales_integrations, public.sales, public.insights_reports to service_role;
 
-revoke all on function public.track_click(text), public.record_hotmart_event(text, text, text, text, text, text, numeric, text, text, text, timestamptz), public.set_hotmart_hottok(text) from public;
-grant execute on function public.track_click(text), public.record_hotmart_event(text, text, text, text, text, text, numeric, text, text, text, timestamptz) to anon, authenticated;
-grant execute on function public.set_hotmart_hottok(text) to authenticated;
+revoke all on function public.track_click(text), public.record_hotmart_event(text, text, text, text, text, text, numeric, text, text, text, timestamptz), public.set_hotmart_hottok(text),
+  public.mark_account_stats(uuid, text, timestamptz), public.refund_ai_credit() from public, anon, authenticated;
+-- clicks are counted only by the web server (service role), after filtering previews and bots
+grant execute on function public.track_click(text), public.mark_account_stats(uuid, text, timestamptz) to service_role;
+grant execute on function public.record_hotmart_event(text, text, text, text, text, text, numeric, text, text, text, timestamptz), public.link_target(text) to anon, authenticated;
+grant execute on function public.set_hotmart_hottok(text), public.refund_ai_credit() to authenticated;

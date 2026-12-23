@@ -252,14 +252,32 @@ export function allowedNumbers(s: Summary): number[] {
   return out;
 }
 
-/** Numbers written in Spanish text: "1.500" → 1500, "14,8" → 14.8. */
+interface NumToken {
+  value: number;
+  /** written with %, k, mil or M: never a plain count */
+  marked: boolean;
+}
+function tokensIn(text: string): NumToken[] {
+  const out: NumToken[] = [];
+  for (const m of text.matchAll(/(\d+(?:[.,]\d+)*)\s*(%|k\b|K\b|mil\b|millones\b|M\b)?/g)) {
+    const t = m[1];
+    let v: number;
+    if (t.includes(",")) v = parseFloat(t.replace(/\./g, "").replace(",", "."));
+    else {
+      const parts = t.split(".");
+      v = parts.length > 1 && parts.slice(1).every((p) => p.length === 3) ? parseFloat(parts.join("")) : parseFloat(t);
+    }
+    const suf = m[2];
+    if (suf && /^(k|K|mil)$/.test(suf)) v = Math.round(v * 1000);
+    if (suf && /^(M|millones)$/.test(suf)) v = Math.round(v * 1_000_000);
+    out.push({ value: v, marked: !!suf });
+  }
+  return out;
+}
+
+/** Numbers written in Spanish text: "1.500" → 1500, "14,8" → 14.8, "1,5 mil" → 1500. */
 export function numbersIn(text: string): number[] {
-  return (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((t) => {
-    if (t.includes(",")) return parseFloat(t.replace(/\./g, "").replace(",", "."));
-    const parts = t.split(".");
-    if (parts.length > 1 && parts.slice(1).every((p) => p.length === 3)) return parseFloat(parts.join(""));
-    return parseFloat(t);
-  });
+  return tokensIn(text).map((t) => t.value);
 }
 
 const InsightsSchema = z.object({
@@ -287,10 +305,11 @@ const SMALL_INT = 31; // counts like "3 reels por semana" or an hour of the day
 export function validateInsights(x: unknown, allowed: number[]): { ok: true; value: Insights } | { ok: false; reason: string } {
   const p = InsightsSchema.safeParse(x);
   if (!p.success) return { ok: false, reason: "Formato inválido: " + p.error.issues.slice(0, 4).map((i) => i.path.join(".") + " " + i.message).join("; ") };
-  const texts = [p.data.summary, ...p.data.recommendations.flatMap((r) => [r.why, r.action]), ...p.data.stop_doing];
+  const texts = [p.data.summary, ...p.data.recommendations.flatMap((r) => [r.title, r.why, r.action, ...r.hooks]), ...p.data.stop_doing];
   for (const t of texts) {
-    for (const n of numbersIn(t)) {
-      if (Number.isInteger(n) && n <= SMALL_INT) continue;
+    for (const { value: n, marked } of tokensIn(t)) {
+      if (!marked && Number.isInteger(n) && n <= SMALL_INT) continue; // "3 reels por semana", "a las 19"
+      if (!marked && Number.isInteger(n) && n >= 2000 && n <= 2100) continue; // a year
       const ok = allowed.some((a) => Math.abs(n - a) <= Math.max(Math.abs(a) * 0.01, 0.05));
       if (!ok) return { ok: false, reason: `La cifra ${n} no aparece en los datos. Usa solo cifras del resumen.` };
     }
@@ -301,7 +320,7 @@ export function validateInsights(x: unknown, allowed: number[]): { ok: true; val
 export function insightsPrompt(s: Summary, brand: { tone: string; audience: string; handle: string }) {
   const system = [
     "Eres estratega de contenido para redes sociales. Analizas los resultados de una creadora y le dices qué crear a continuación.",
-    "Usa SOLO las cifras que aparecen en el resumen. No inventes números, promedios de la industria ni estudios. Si citas una tasa, usa el valor de tasa_interaccion_pct tal cual.",
+    "Escribe las cifras en formato español (1.500 y 14,8 %) y copia los valores tal cual. Usa SOLO las cifras que aparecen en el resumen. No inventes números, promedios de la industria ni estudios. Si citas una tasa, usa el valor de tasa_interaccion_pct tal cual.",
     "Si hay pocos datos en un grupo (1 o 2 publicaciones), dilo con prudencia.",
     "Entre 3 y 5 recomendaciones concretas y accionables. Cada una: qué crear (formato, red, tipo), por qué (citando cifras del resumen) y 3 ganchos de ejemplo en español.",
     "stop_doing: de 1 a 3 cosas que conviene dejar de hacer, según los peores resultados.",

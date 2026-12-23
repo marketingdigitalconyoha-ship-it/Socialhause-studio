@@ -91,3 +91,13 @@ describe("refreshTokens", () => {
     await expect(refreshTokens("YouTube", { accessToken: "a", refreshToken: "r" }, env, fetchFn as any)).rejects.toMatchObject({ reconnect: true });
   });
 });
+
+import { scopesFor } from "../src/oauth";
+describe("stats scopes behind STATS_SCOPES", () => {
+  it("are requested only when the deploy turns them on (so connecting works before app review)", () => {
+    expect(scopesFor("TikTok", { siteUrl: "x" })).not.toContain("video.list");
+    expect(scopesFor("TikTok", { siteUrl: "x", STATS_SCOPES: "1" })).toContain("video.list");
+    expect(scopesFor("Instagram", { siteUrl: "x", STATS_SCOPES: "1" })).toContain("instagram_business_manage_insights");
+    expect(scopesFor("YouTube", { siteUrl: "x" })).toContain("https://www.googleapis.com/auth/youtube.readonly");
+  });
+});

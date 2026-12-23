@@ -47,6 +47,7 @@ function deps(n: number, over: Partial<InsightsDeps> = {}) {
     loadInput: async (days, now) => ({ now, days, tz: "America/Mexico_City", outputs: [], publications: pubs(n), snapshots: snaps(n), accountStats: [], clicks: [], sales: [] }),
     loadBrand: async () => ({ tone: "", audience: "", handle: "" }),
     consumeCredit: vi.fn(async () => {}),
+    refundCredit: async () => {},
     ai: vi.fn(async (o: any) => {
       const r = o.validate({ summary: "Bien", recommendations: [1, 2, 3].map((i) => ({ title: `R${i}`, why: "Tu mejor reel tuvo 500 reproducciones", action: "Haz más", format: "reel", platform: "Instagram", type: "educativo", hooks: ["a", "b", "c"] })), stop_doing: ["x"] });
       if (!r.ok) throw new Error(r.reason);
@@ -115,5 +116,28 @@ describe("withAttribution", () => {
     expect(withAttribution("https://pay.hotmart.com/XYZ?off=1", "abc123")).toBe("https://pay.hotmart.com/XYZ?off=1&sck=sh_abc123");
     expect(withAttribution("https://pay.hotmart.com/XYZ?sck=mine", "abc123")).toBe("https://pay.hotmart.com/XYZ?sck=mine");
     expect(withAttribution("https://example.com/a", "abc123")).toBe("https://example.com/a");
+  });
+});
+
+import { pageAll, isPreviewBot } from "../lib/analytics";
+describe("review fixes (web)", () => {
+  it("pageAll reads past the 1,000-row cap", async () => {
+    const rows = Array.from({ length: 2345 }, (_, i) => i);
+    const got = await pageAll(async (from, to) => ({ data: rows.slice(from, to + 1), error: null }));
+    expect(got).toHaveLength(2345);
+    expect(got.at(-1)).toBe(2344);
+  });
+  it("link previews and bots are not counted as clicks", () => {
+    expect(isPreviewBot("facebookexternalhit/1.1")).toBe(true);
+    expect(isPreviewBot("WhatsApp/2.23")).toBe(true);
+    expect(isPreviewBot("Slackbot-LinkExpanding 1.0")).toBe(true);
+    expect(isPreviewBot("")).toBe(true);
+    expect(isPreviewBot("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Instagram 300.0")).toBe(false);
+  });
+  it("a failed AI run refunds the credit", async () => {
+    const refund = vi.fn(async () => {});
+    const { d } = deps(5, { ai: async () => { throw new Error("x"); }, refundCredit: refund });
+    expect((await runInsights(d, 30)).status).toBe(502);
+    expect(refund).toHaveBeenCalledTimes(1);
   });
 });

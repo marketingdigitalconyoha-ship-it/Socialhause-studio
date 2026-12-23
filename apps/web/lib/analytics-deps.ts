@@ -1,11 +1,18 @@
 import { createClient } from "@supabase/supabase-js";
 import { callClaudeJson, type AnalyticsInput } from "@sh/core/web";
-import type { InsightsDeps } from "./analytics";
+import { pageAll, type InsightsDeps } from "./analytics";
 import { supabaseServer } from "./supabase/server";
 
-/** No session, no cookies: only the two public RPCs (click tracking, Hotmart webhook) are callable this way. */
+/** No session, no cookies: only the public Hotmart webhook RPC is callable this way. */
 export const anonClient = () =>
   createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+
+/** Server-only client used for one thing: counting link clicks (track_click is not callable with the public key). Null when not configured. */
+export const clickCounter = () => {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return null;
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, { auth: { persistSession: false, autoRefreshToken: false } });
+};
 
 type Sb = Awaited<ReturnType<typeof supabaseServer>>;
 
@@ -15,13 +22,13 @@ export async function loadAnalyticsInput(sb: Sb, days: number, now: Date): Promi
   const sinceDay = since.slice(0, 10);
   const [tz, outputs, pubs, accountStats, clicks, sales] = await Promise.all([
     sb.from("calendar_settings").select("timezone").maybeSingle(),
-    sb.from("outputs").select("status,updated_at").gte("updated_at", since),
-    sb.from("publications").select("id,platform,published_at,posts(title,format,type,caption,scheduled_at)").eq("status", "publicada").gte("published_at", since).limit(2000),
-    sb.from("account_stats").select("platform,day,followers").gte("day", sinceDay).order("day"),
-    sb.from("link_clicks").select("day,clicks").gte("day", sinceDay),
-    sb.from("sales").select("status,amount,currency,occurred_at").gte("occurred_at", since).limit(5000),
+    pageAll((a, b) => sb.from("outputs").select("status,updated_at").gte("updated_at", since).order("updated_at").range(a, b)),
+    pageAll((a, b) => sb.from("publications").select("id,platform,published_at,posts(title,format,type,caption,scheduled_at)").eq("status", "publicada").gte("published_at", since).order("published_at").range(a, b)),
+    pageAll((a, b) => sb.from("account_stats").select("platform,day,followers").gte("day", sinceDay).order("day").range(a, b)),
+    pageAll((a, b) => sb.from("link_clicks").select("day,clicks").gte("day", sinceDay).order("day").range(a, b)),
+    pageAll((a, b) => sb.from("sales").select("status,amount,currency,occurred_at").gte("occurred_at", since).order("occurred_at").range(a, b)),
   ]);
-  const publications = (pubs.data ?? []).map((p: any) => ({
+  const publications = (pubs as any[]).map((p: any) => ({
     id: p.id,
     platform: p.platform,
     format: p.posts?.format ?? "post",
@@ -34,19 +41,19 @@ export async function loadAnalyticsInput(sb: Sb, days: number, now: Date): Promi
   const ids = publications.map((p) => p.id);
   const snapshots: any[] = [];
   for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await sb.from("post_metric_snapshots").select("publication_id,day,views,reach,likes,comments,shares,saves").in("publication_id", ids.slice(i, i + 200)).order("day");
-    snapshots.push(...(data ?? []));
+    const chunk = ids.slice(i, i + 200);
+    snapshots.push(...(await pageAll((a, b) => sb.from("post_metric_snapshots").select("publication_id,day,views,reach,likes,comments,shares,saves").in("publication_id", chunk).gte("day", sinceDay).order("publication_id").order("day").range(a, b))));
   }
   return {
     now,
     days,
     tz: (tz.data as any)?.timezone || "America/Santo_Domingo",
-    outputs: (outputs.data as any) ?? [],
+    outputs: outputs as any,
     publications,
     snapshots,
-    accountStats: (accountStats.data as any) ?? [],
-    clicks: (clicks.data as any) ?? [],
-    sales: ((sales.data as any) ?? []).map((s: any) => ({ ...s, amount: s.amount == null ? null : Number(s.amount) })),
+    accountStats: accountStats as any,
+    clicks: clicks as any,
+    sales: (sales as any[]).map((s: any) => ({ ...s, amount: s.amount == null ? null : Number(s.amount) })),
   };
 }
 
@@ -68,9 +75,12 @@ export async function userInsightsDeps(): Promise<InsightsDeps | null> {
       const { error } = await sb.rpc("consume_ai_credit");
       if (error) throw new Error(error.message);
     },
+    refundCredit: async () => {
+      await sb.rpc("refund_ai_credit");
+    },
     ai: (o) => {
       if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY en el servidor.");
-      return callClaudeJson({ ...o, apiKey, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5", timeoutMs: 50000 });
+      return callClaudeJson({ ...o, apiKey, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5", timeoutMs: 25000 });
     },
     save: async (row) => {
       const { data, error } = await sb.from("insights_reports").insert(row).select("id").single();

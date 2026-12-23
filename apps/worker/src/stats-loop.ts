@@ -20,7 +20,8 @@ export interface StatsDeps {
   listPublications(userId: string, platform: Platform, since: Date): Promise<{ id: string; external_id: string; platform: string }[]>;
   saveSnapshots(rows: ({ publication_id: string; user_id: string; platform: string; day: string } & PostMetrics)[]): Promise<void>;
   saveAccountStat(row: { account_id: string; user_id: string; platform: string; day: string; followers: number | null }): Promise<void>;
-  updateAccount(id: string, patch: Record<string, any>): Promise<void>;
+  /** merges stats_error/stats_at into settings in the database (never overwrites other keys) */
+  markStats(id: string, error: string | null, at: string): Promise<void>;
   adapters: Record<Platform, StatsAdapter>;
   fetchFn?: typeof fetch;
 }
@@ -58,7 +59,7 @@ export async function statsTick(d: StatsDeps) {
         else throw e;
       }
       // never flips the account to "reconectar": publishing may still work without the stats permission
-      await d.updateAccount(a.id, { settings: { ...a.settings, stats_error: statsError, stats_at: now.toISOString() } });
+      await d.markStats(a.id, statsError, now.toISOString());
     } catch (e) {
       console.error(`stats: ${a.platform} ${a.id}`, (e as Error).message);
     }

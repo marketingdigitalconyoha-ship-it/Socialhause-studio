@@ -14,6 +14,7 @@ export interface InsightsDeps {
   loadInput(days: number, now: Date): Promise<AnalyticsInput>;
   loadBrand(): Promise<{ tone: string; audience: string; handle: string }>;
   consumeCredit(): Promise<void>;
+  refundCredit(): Promise<void>;
   ai<T>(o: { system: string; user: string; validate: Check<T>; maxTokens?: number }): Promise<T>;
   save(row: { days: number; report: Insights & { generated_at: string; posts: number } }): Promise<string>;
 }
@@ -38,6 +39,7 @@ export async function runInsights(d: InsightsDeps, days: number): Promise<Result
     const id = await d.save({ days, report: full });
     return { status: 200, body: { id, report: full } };
   } catch (e) {
+    await d.refundCredit().catch(() => {});
     return fail(502, e instanceof AiError ? e.message : "No pudimos generar recomendaciones confiables. Intenta de nuevo.");
   }
 }
@@ -121,4 +123,22 @@ export function withAttribution(target: string, code: string): string {
   } catch {
     return target;
   }
+}
+
+/** Supabase returns at most 1,000 rows per request: read in pages. */
+export async function pageAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>, size = 1000, max = 50_000): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < max; from += size) {
+    const { data, error } = await page(from, from + size - 1);
+    if (error) throw new Error(error.message ?? "No pudimos leer los datos.");
+    out.push(...(data ?? []));
+    if (!data || data.length < size) break;
+  }
+  return out;
+}
+
+/** Link-preview fetchers and bots open the link without a person behind them. */
+export function isPreviewBot(ua: string | null): boolean {
+  if (!ua) return true;
+  return /bot|crawler|spider|preview|facebookexternalhit|facebookcatalog|meta-externalagent|whatsapp|telegram|slack|discord|skype|linkedin|embedly|quora link|pinterest|vkshare|w3c_validator|curl|wget|python-requests|httpclient|headless/i.test(ua);
 }

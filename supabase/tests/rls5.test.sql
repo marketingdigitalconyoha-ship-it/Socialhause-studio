@@ -26,6 +26,15 @@ exception when insufficient_privilege then null; end $$;
 reset role;
 do $$ declare c text; begin select code into c from tracked_links where id = 'a0000000-0000-0000-0000-000000000001'; perform set_config('test.code', c, false); end $$;
 set role anon;
+do $$ begin
+  perform track_click(current_setting('test.code'));
+  raise exception 'FAIL: anon can pump clicks';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  if link_target(current_setting('test.code')) <> 'https://pay.hotmart.com/XYZ' then raise exception 'FAIL: link_target'; end if;
+end $$;
+reset role;
+set role service_role;
 do $$ declare t text; begin
   t := track_click(current_setting('test.code'));
   if t <> 'https://pay.hotmart.com/XYZ' then raise exception 'FAIL: wrong target %', t; end if;
@@ -98,5 +107,45 @@ do $$ declare n int; begin
   select count(*) into n from post_metric_snapshots; if n <> 0 then raise exception 'FAIL: K sees metrics'; end if;
   select count(*) into n from insights_reports; if n <> 0 then raise exception 'FAIL: K sees reports'; end if;
   update tracked_links set target_url = 'https://malo.com'; get diagnostics n = row_count; if n <> 0 then raise exception 'FAIL: K changed J link'; end if;
+end $$;
+-- a late "approved" never revives a refunded sale
+reset role;
+set role anon;
+select record_hotmart_event(current_setting('test.key'), 'mi-hottok-secreto', 'HP1', 'approved', '123', 'Mentoría', 197, 'USD', null, null, now());
+reset role;
+do $$ begin
+  if (select status from sales where transaction = 'HP1') <> 'refunded' then raise exception 'FAIL: late approved revived a refund'; end if;
+end $$;
+
+-- stats marker merges into settings, service role only
+reset role;
+insert into social_accounts (id, user_id, platform, external_id, settings) values ('d0000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000c5','Instagram','ig1','{"keep":"me"}');
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000c5';
+do $$ begin
+  perform mark_account_stats('d0000000-0000-0000-0000-000000000001', 'x', now());
+  raise exception 'FAIL: user called mark_account_stats';
+exception when insufficient_privilege then null; end $$;
+reset role;
+set role service_role;
+select mark_account_stats('d0000000-0000-0000-0000-000000000001', 'Falta permiso', now());
+reset role;
+do $$ begin
+  if (select settings->>'keep' from social_accounts where id = 'd0000000-0000-0000-0000-000000000001') <> 'me' then raise exception 'FAIL: settings overwritten'; end if;
+  if (select settings->>'stats_error' from social_accounts where id = 'd0000000-0000-0000-0000-000000000001') <> 'Falta permiso' then raise exception 'FAIL: stats_error not set'; end if;
+end $$;
+
+-- a failed AI run gives the credit back
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000c5';
+do $$ declare before int; after int; begin
+  perform consume_ai_credit();
+  select ai_used into before from usage where user_id = auth.uid();
+  perform refund_ai_credit();
+  select ai_used into after from usage where user_id = auth.uid();
+  if after <> before - 1 then raise exception 'FAIL: refund % -> %', before, after; end if;
+  perform refund_ai_credit(); perform refund_ai_credit();
+  select ai_used into after from usage where user_id = auth.uid();
+  if after < 0 then raise exception 'FAIL: negative usage'; end if;
 end $$;
 select 'FASE 5 RLS TESTS PASSED' as result;

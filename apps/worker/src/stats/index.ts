@@ -53,7 +53,9 @@ async function get(c: StatsCtx, platform: string, url: string, init?: RequestIni
   if (!failed) return j;
   const msg = String(j.error?.message ?? "");
   if (res.status === 429 || res.status >= 500 || [1, 2, 4, 17, 32, 613].includes(code) || /rate_limit|internal_error/.test(String(code))) throw new StatsError(`${platform} pidió esperar.`, "transient");
-  if (code === 10 || (typeof code === "number" && code >= 200 && code <= 299) || code === "scope_not_authorized" || /permission|insufficient.*scope|insufficientPermissions/i.test(msg))
+  // classify by code first: Meta says "missing permissions" for deleted objects too (code 100)
+  if (code === 100 || res.status === 404) throw new StatsError(`${platform}: publicación no disponible`, "item");
+  if (code === 10 || (typeof code === "number" && code >= 200 && code <= 299) || code === "scope_not_authorized" || (code === undefined && /insufficient.*scope|insufficientPermissions/i.test(msg)) || (res.status === 403 && /insufficientPermissions|scope/i.test(msg)))
     throw new StatsError(scopeMsg(platform), "scope");
   if (res.status === 401 || code === 190 || code === 102 || code === "access_token_invalid" || code === "token_expired") throw new StatsError(`La sesión de ${platform} venció.`, "auth");
   throw new StatsError(`${platform}: ${msg.replaceAll(c.accessToken, "***").slice(0, 160) || "error"}`, res.status === 400 || res.status === 404 || code === 100 ? "item" : "other");

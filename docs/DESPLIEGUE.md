@@ -155,7 +155,7 @@ Ejecuta `supabase/migrations/0005_fase5.sql` en el SQL Editor (después de la 00
 ### Estadísticas de las redes
 El procesador lee las estadísticas al arrancar y luego cada 6 horas (cámbialo con `STATS_POLL_MS`, en milisegundos). Usa solo las APIs oficiales y deja en blanco lo que una red no entrega; nunca estima cifras.
 
-Hacen falta permisos nuevos, que debes pedir en la revisión de cada app:
+Hacen falta permisos nuevos, que debes pedir en la revisión de cada app. **No se piden hasta que pongas `STATS_SCOPES=1` en Vercel**, para que conectar cuentas siga funcionando mientras Meta y TikTok revisan tu app:
 - **Instagram:** `instagram_business_manage_insights`.
 - **Facebook:** `read_insights`.
 - **TikTok:** `user.info.stats` y `video.list`.
@@ -164,6 +164,7 @@ Hacen falta permisos nuevos, que debes pedir en la revisión de cada app:
 **Las cuentas que ya estaban conectadas tienen que volver a conectarse** en *Redes* para aceptar esos permisos. Mientras no lo hagan, la publicación sigue funcionando y en *Analítica* aparece un aviso que pide reconectar.
 
 ### Enlaces rastreados
+Para contar clics, agrega en **Vercel** la variable `SUPABASE_SERVICE_ROLE_KEY` (la misma clave *service_role* que usa el procesador). La web la usa solo para contar clics; sin ella los enlaces funcionan, pero no cuentan. Las vistas previas de WhatsApp, Facebook, Slack y otros bots no se cuentan como clics.
 En *Enlaces* cada creadora crea enlaces cortos (`tu-dominio/l/código`). Solo se cuenta el clic por día; no se guarda IP, cookie ni dato de quien hace clic. Si el destino es Hotmart, se agrega `sck=sh_código` para que la venta quede atribuida al enlace.
 
 ### Ventas con Hotmart
@@ -175,7 +176,7 @@ Cada creadora conecta su propia cuenta en *Ventas*:
 Un aviso solo se acepta si trae la URL secreta y el Hottok correcto. Se guardan producto, monto, moneda y estado; nunca el nombre, correo ni documento del comprador. Si Hotmart repite un aviso, la venta no se duplica.
 
 ### Recomendaciones con IA
-En *Analítica → Qué crear después*. Requiere al menos 5 publicaciones con estadísticas en el periodo y usa 1 de las 40 generaciones diarias. La IA solo puede citar cifras que existen en el resumen; si inventa una, la respuesta se rechaza y se vuelve a pedir.
+En *Analítica → Qué crear después*. Requiere al menos 5 publicaciones con estadísticas en el periodo y usa 1 de las 40 generaciones diarias (si falla, se devuelve). La IA solo puede citar cifras que existen en el resumen; si inventa una, la respuesta se rechaza y se vuelve a pedir.
 
 ## Si algo falla
 

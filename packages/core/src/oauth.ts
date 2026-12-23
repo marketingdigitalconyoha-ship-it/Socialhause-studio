@@ -14,6 +14,8 @@ export interface OAuthEnv {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   META_GRAPH_VERSION?: string;
+  /** "1" once each app is approved for the statistics permissions */
+  STATS_SCOPES?: string;
 }
 
 export function envFromProcess(): OAuthEnv {
@@ -29,16 +31,28 @@ export function envFromProcess(): OAuthEnv {
     GOOGLE_CLIENT_ID: e.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: e.GOOGLE_CLIENT_SECRET,
     META_GRAPH_VERSION: e.META_GRAPH_VERSION,
+    STATS_SCOPES: e.STATS_SCOPES,
   };
 }
 
 const graph = (env: OAuthEnv) => `https://graph.facebook.com/${env.META_GRAPH_VERSION || "v23.0"}`;
 export const redirectUri = (p: Platform, env: OAuthEnv) => `${env.siteUrl}/api/social/${p.toLowerCase()}/callback`;
 
+const STATS_EXTRA: Record<Platform, string[]> = {
+  Instagram: ["instagram_business_manage_insights"],
+  Facebook: ["read_insights"],
+  TikTok: ["user.info.stats", "video.list"],
+  YouTube: [],
+};
+/** Statistics permissions are asked only when the deploy says the apps were approved for them (STATS_SCOPES=1). */
+export function scopesFor(p: Platform, env: OAuthEnv): string[] {
+  return env.STATS_SCOPES === "1" ? [...PROVIDERS[p].scopes, ...STATS_EXTRA[p]] : PROVIDERS[p].scopes;
+}
+
 export const PROVIDERS: Record<Platform, { scopes: string[]; configured: (env: OAuthEnv) => boolean }> = {
-  Instagram: { scopes: ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights"], configured: (e) => !!(e.INSTAGRAM_APP_ID && e.INSTAGRAM_APP_SECRET) },
-  Facebook: { scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights"], configured: (e) => !!(e.META_APP_ID && e.META_APP_SECRET) },
-  TikTok: { scopes: ["user.info.basic", "video.publish", "user.info.stats", "video.list"], configured: (e) => !!(e.TIKTOK_CLIENT_KEY && e.TIKTOK_CLIENT_SECRET) },
+  Instagram: { scopes: ["instagram_business_basic", "instagram_business_content_publish"] , configured: (e) => !!(e.INSTAGRAM_APP_ID && e.INSTAGRAM_APP_SECRET) },
+  Facebook: { scopes: ["pages_show_list", "pages_manage_posts", "pages_read_engagement"], configured: (e) => !!(e.META_APP_ID && e.META_APP_SECRET) },
+  TikTok: { scopes: ["user.info.basic", "video.publish"], configured: (e) => !!(e.TIKTOK_CLIENT_KEY && e.TIKTOK_CLIENT_SECRET) },
   YouTube: {
     scopes: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
     configured: (e) => !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
@@ -77,7 +91,7 @@ export function verifyState(state: string, secret: string, expect: { uid: string
 // ───────────── authorize ─────────────
 export function authorizeUrl(p: Platform, state: string, env: OAuthEnv): string {
   const redirect = redirectUri(p, env);
-  const scope = PROVIDERS[p].scopes;
+  const scope = scopesFor(p, env);
   const q = (base: string, params: Record<string, string>) => `${base}?${new URLSearchParams(params).toString()}`;
   switch (p) {
     case "Instagram":
@@ -147,7 +161,7 @@ export async function exchangeCode(p: Platform, code: string, env: OAuthEnv, fet
         accessToken: long.access_token,
         refreshToken: null,
         expiresAt: exp(long.expires_in, now),
-        scopes: PROVIDERS.Instagram.scopes.join(","),
+        scopes: scopesFor("Instagram", env).join(","),
         settings: { account_type: me.account_type ?? null },
       };
     }
@@ -165,7 +179,7 @@ export async function exchangeCode(p: Platform, code: string, env: OAuthEnv, fet
         accessToken: page.access_token,
         refreshToken: null,
         expiresAt: null,
-        scopes: PROVIDERS.Facebook.scopes.join(","),
+        scopes: scopesFor("Facebook", env).join(","),
         settings: { pages: (pages.data ?? []).map((x: any) => ({ id: String(x.id), name: x.name })) },
       };
     }
