@@ -32,7 +32,7 @@ create index on public.account_stats (user_id, day);
 create table public.tracked_links (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
-  code text not null unique default substr(replace(replace(encode(gen_random_bytes(9), 'base64'), '/', 'x'), '+', 'z'), 1, 10),
+  code text not null unique default substr(replace(gen_random_uuid()::text, '-', ''), 1, 10), -- built-in, no pgcrypto needed
   label text not null default '' check (length(label) <= 120),
   target_url text not null check (target_url ~* '^https://[^\s]+$' and length(target_url) <= 2000),
   product_id uuid references public.products (id) on delete set null,
@@ -72,7 +72,7 @@ end $$;
 create table public.sales_integrations (
   user_id uuid primary key default auth.uid() references public.profiles (id) on delete cascade,
   provider text not null default 'hotmart' check (provider = 'hotmart'),
-  webhook_key text not null unique default encode(gen_random_bytes(24), 'hex'),
+  webhook_key text not null unique default substr(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 1, 48),
   hottok_hash text not null,
   created_at timestamptz not null default now(),
   last_event_at timestamptz
@@ -102,7 +102,7 @@ declare k text;
 begin
   if auth.uid() is null then raise exception 'Inicia sesión'; end if;
   if p_hottok is null or length(trim(p_hottok)) < 8 or length(p_hottok) > 200 then raise exception 'Hottok no válido'; end if;
-  insert into sales_integrations (user_id, hottok_hash) values (auth.uid(), encode(digest(trim(p_hottok), 'sha256'), 'hex'))
+  insert into sales_integrations (user_id, hottok_hash) values (auth.uid(), encode(sha256(convert_to(trim(p_hottok), 'UTF8')), 'hex'))
   on conflict (user_id) do update set hottok_hash = excluded.hottok_hash
   returning webhook_key into k;
   return k;
@@ -119,7 +119,7 @@ declare
   link uuid;
 begin
   select * into integ from sales_integrations where webhook_key = p_key;
-  if integ.user_id is null or p_hottok is null or encode(digest(trim(p_hottok), 'sha256'), 'hex') <> integ.hottok_hash then
+  if integ.user_id is null or p_hottok is null or encode(sha256(convert_to(trim(p_hottok), 'UTF8')), 'hex') <> integ.hottok_hash then
     raise exception 'forbidden';
   end if;
   if p_transaction is null or length(p_transaction) > 100 or length(coalesce(p_status, '')) > 40 then raise exception 'invalid'; end if;

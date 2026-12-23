@@ -1,3 +1,7 @@
+-- Like Supabase: pgcrypto lives in the "extensions" schema, which security-definer functions pinned to public cannot see
+create schema if not exists extensions;
+create extension if not exists pgcrypto schema extensions;
+alter database t set search_path to "$user", public, extensions;
 -- Minimal stand-ins for what Supabase provides, used only by scripts/test-rls.sh
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage;
