@@ -15,9 +15,12 @@ const LINKS = [
   { href: "/carruseles", label: "Carruseles", icon: "M3 6h4v12H3zM9 4h6v16H9zM17 6h4v12h-4z" },
   { href: "/productos", label: "Productos", icon: "M20 7l-8-4-8 4v10l8 4 8-4zM4 7l8 4 8-4M12 11v10" },
   { href: "/marca", label: "Kit de marca", icon: "M12 3a9 9 0 1 0 0 18c1 0 2-1 1.5-2-.6-1.2.3-2 1.5-2H18a3 3 0 0 0 3-3c0-5-4-11-9-11zM7.5 11h.01M10 7h.01M15 7.5h.01" },
+  { href: "/analitica", label: "Analítica", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+  { href: "/enlaces", label: "Enlaces", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },
+  { href: "/ventas", label: "Ventas", icon: "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" },
   { href: "/musica", label: "Música", icon: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" },
 ];
-const SOON = ["Analítica"];
+
 
 export default function Sidebar({ email, isAdmin, unread = 0 }: { email: string; isAdmin: boolean; unread?: number }) {
   const path = usePathname();
@@ -42,7 +45,6 @@ export default function Sidebar({ email, isAdmin, unread = 0 }: { email: string;
         ))}
       </nav>
       <div className="side-foot">
-        <span>Próximamente: {SOON.join(", ").toLowerCase()}.</span>
         <span title={email} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{email}</span>
         <form action="/salir" method="post">
           <button className="btn line sm" type="submit">Salir</button>

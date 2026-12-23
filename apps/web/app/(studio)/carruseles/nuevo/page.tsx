@@ -12,7 +12,7 @@ function Nuevo() {
   const q = useSearchParams();
   const fromCampaign = q.get("source") === "campana";
   const [source, setSource] = useState<Source>(fromCampaign ? "campana" : q.get("product") ? "producto" : "tema");
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState((q.get("topic") ?? "").slice(0, 2000));
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState("");

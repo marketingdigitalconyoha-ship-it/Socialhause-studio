@@ -26,7 +26,7 @@ Necesitas el plan Pro de Supabase porque el gratuito no permite subir archivos d
 
 1. Entra a supabase.com, crea una organización y un proyecto nuevo. Guarda la contraseña de la base de datos en un lugar seguro.
 2. Cambia el plan a **Pro**: *Organization → Billing*.
-3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite, en orden, con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas) `supabase/migrations/0003_fase3.sql` (calendario) y `supabase/migrations/0004_fase4.sql` (redes y publicación).
+3. **Crea las tablas.** Ve a *SQL Editor → New query*, pega todo el contenido de `supabase/migrations/0001_init.sql` y presiona **Run**. Debe decir "Success". Repite, en orden, con `supabase/migrations/0002_fase2.sql` (carruseles, productos y campañas) `supabase/migrations/0003_fase3.sql` (calendario) `supabase/migrations/0004_fase4.sql` (redes y publicación) y `supabase/migrations/0005_fase5.sql` (analítica, enlaces y ventas).
 4. **Permite archivos de hasta 1 GB.** Ve a *Project Settings → Storage → Upload file size limit* y pon `1 GB`.
 5. **Activa el progreso en vivo.** Ve a *Database → Publications → supabase_realtime* y marca las tablas `jobs`, `outputs` y `projects`. Si el SQL del punto 3 ya lo hizo, aparecerán marcadas.
 6. **Copia tus claves.** Ve a *Project Settings → API* y guarda:
@@ -146,6 +146,36 @@ Más detalles:
 
 - Si se cambia el texto, las redes o los archivos después de autorizar, hay que volver a autorizar. Mover la fecha no quita la autorización.
 - Los carruseles se publican desde las imágenes que se guardan con **"Preparar para publicar"** en el editor.
+
+## Fase 5: analítica, enlaces y ventas
+
+### Base de datos
+Ejecuta `supabase/migrations/0005_fase5.sql` en el SQL Editor (después de la 0004). No necesita variables nuevas.
+
+### Estadísticas de las redes
+El procesador lee las estadísticas al arrancar y luego cada 6 horas (cámbialo con `STATS_POLL_MS`, en milisegundos). Usa solo las APIs oficiales y deja en blanco lo que una red no entrega; nunca estima cifras.
+
+Hacen falta permisos nuevos, que debes pedir en la revisión de cada app:
+- **Instagram:** `instagram_business_manage_insights`.
+- **Facebook:** `read_insights`.
+- **TikTok:** `user.info.stats` y `video.list`.
+- **YouTube:** ya incluido (`youtube.readonly`).
+
+**Las cuentas que ya estaban conectadas tienen que volver a conectarse** en *Redes* para aceptar esos permisos. Mientras no lo hagan, la publicación sigue funcionando y en *Analítica* aparece un aviso que pide reconectar.
+
+### Enlaces rastreados
+En *Enlaces* cada creadora crea enlaces cortos (`tu-dominio/l/código`). Solo se cuenta el clic por día; no se guarda IP, cookie ni dato de quien hace clic. Si el destino es Hotmart, se agrega `sck=sh_código` para que la venta quede atribuida al enlace.
+
+### Ventas con Hotmart
+Cada creadora conecta su propia cuenta en *Ventas*:
+1. En Hotmart: *Herramientas → Webhook (API y notificaciones)*, copiar el **Hottok**.
+2. Pegarlo en *Ventas → Conectar Hotmart*. Se guarda cifrado con hash; la app muestra una URL secreta.
+3. En Hotmart, crear un webhook con esa URL, **versión 2.0.0**, con los eventos de compra (aprobada, completa, reembolsada, cancelada, contracargo).
+
+Un aviso solo se acepta si trae la URL secreta y el Hottok correcto. Se guardan producto, monto, moneda y estado; nunca el nombre, correo ni documento del comprador. Si Hotmart repite un aviso, la venta no se duplica.
+
+### Recomendaciones con IA
+En *Analítica → Qué crear después*. Requiere al menos 5 publicaciones con estadísticas en el periodo y usa 1 de las 40 generaciones diarias. La IA solo puede citar cifras que existen en el resumen; si inventa una, la respuesta se rechaza y se vuelve a pedir.
 
 ## Si algo falla
 
